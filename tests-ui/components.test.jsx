@@ -59,6 +59,7 @@ const { cleanup, fireEvent, render, screen, within } = await import('@testing-li
 const { DashboardHeader } = await import('../src/dashboard-header.jsx');
 const { PageSettingsDialog } = await import('../src/page-settings-dialog.jsx');
 const { ApplicationLauncherFields, TerminalLauncherFields } = await import('../src/launcher-form-fields.jsx');
+const { UpdateNotification } = await import('../src/update-notification.jsx');
 
 const DEFAULT_HEADER_CONFIG = {
     showHeader: true,
@@ -72,7 +73,10 @@ const DEFAULT_HEADER_CONFIG = {
 
 const AUTO_STOP_LABELS = ['∞ — No timeout', '10m', '30m', '1h', '3h', '8h'];
 
-afterEach(() => cleanup());
+afterEach(() => {
+    cleanup();
+    delete window.cockpit;
+});
 
 test('dashboard header composes search, group filter, add actions, and edit toggle in one action container', () => {
     const calls = [];
@@ -233,4 +237,50 @@ test('application auto-stop selector uses the same infinity default and fixed ch
 
     fireEvent.change(selector, { target: { value: '480' } });
     assert.deepEqual(changes.at(-1), ['autoStopMinutes', '480']);
+});
+
+test('update notification links to a newer GitHub release when no package candidate exists', async () => {
+    window.cockpit = {
+        spawn: async () => {
+            throw new Error('apt-cache unavailable');
+        },
+        http: () => ({
+            get: async () => JSON.stringify({
+                tag_name: 'v99.0.0',
+                html_url: 'https://github.com/ami3go/bookmarks/releases/tag/v99.0.0',
+                draft: false,
+                prerelease: false,
+            }),
+        }),
+    };
+
+    render(<UpdateNotification />);
+
+    const link = await screen.findByRole('link', { name: 'View release' });
+    assert.equal(link.getAttribute('href'), 'https://github.com/ami3go/bookmarks/releases/tag/v99.0.0');
+    assert.equal(link.getAttribute('target'), '_blank');
+    assert.equal(link.getAttribute('rel'), 'noopener noreferrer');
+    assert.match(screen.getByRole('status').textContent, /Cockpit Bookmarks\s+99\.0\.0\s+is available/);
+});
+
+test('update notification prefers an installable APT candidate over GitHub releases', async () => {
+    let githubRequests = 0;
+    window.cockpit = {
+        spawn: async args => {
+            if (args[0] === 'apt-cache') {
+                return 'cockpit-bookmarks:\n  Installed: 0.5.0-2\n  Candidate: 0.5.1-1\n  Version table:\n     0.5.1-1 500\n        500 https://packages.example.test stable/main all Packages\n *** 0.5.0-2 100\n        100 /var/lib/dpkg/status\n';
+            }
+            return '';
+        },
+        http: () => {
+            githubRequests += 1;
+            return { get: async () => '{}' };
+        },
+    };
+
+    render(<UpdateNotification />);
+
+    assert.ok(await screen.findByRole('button', { name: 'Software Updates' }));
+    assert.match(screen.getByRole('status').textContent, /0\.5\.1-1/);
+    assert.equal(githubRequests, 0);
 });

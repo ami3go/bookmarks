@@ -8,6 +8,7 @@ The project follows semantic versioning where practical.
 
 ### Added
 
+- Update notification for newer published GitHub releases on standalone `.deb` and prebuilt installations, alongside the existing APT repository candidate notice.
 - Unified **Applications** manager for terminal and web-application launchers, with Running/Stopped/Failed state, Stop, Restart, View output, Edit, and confirmed Delete actions.
 - Safe launcher-import review that lists executable commands, bind addresses, write capability, timeouts, and requires explicit command trust before importing launchers.
 - Oversized-configuration recovery that can perform one larger privileged read and remove history while preserving bookmarks and page settings.
