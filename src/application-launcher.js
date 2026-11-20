@@ -6,7 +6,7 @@ import {
     formatArgumentLines,
     parseArgumentLines,
     prepareLauncherOutput,
-    readLauncherOutput,
+    readLauncherUrlOutput,
     readUserUnitJournal,
     resolveExecutablePath,
     sleep,
@@ -208,7 +208,7 @@ export function buildApplicationSystemdRunArguments(service, hostname = '', outp
 
 async function currentRunOutput(cockpit, service) {
     const unit = applicationUnitName(service.id);
-    const output = await readLauncherOutput(cockpit, unit);
+    const output = await readLauncherUrlOutput(cockpit, unit);
     if (String(output || '').trim())
         return output;
     // Units created by older releases wrote to the journal, so retain a
