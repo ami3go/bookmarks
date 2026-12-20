@@ -55,6 +55,11 @@ function extractFirstUrl(output) {
 
 export function rewriteAgentOfEmpiresUrl(value, hostname) {
     const parsed = new URL(value);
+    const current = stripHostBrackets(parsed.hostname).toLowerCase();
+    const local = current === 'localhost' || current === '0.0.0.0' || current === '::' || current === '::1' || current.startsWith('127.');
+    if (!local)
+        return parsed.toString();
+
     const host = stripHostBrackets(hostname);
     if (host)
         parsed.hostname = host.includes(':') ? `[${host}]` : host;
