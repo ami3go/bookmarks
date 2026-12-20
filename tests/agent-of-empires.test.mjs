@@ -70,6 +70,28 @@ test('rewrites aoe url host while preserving token, path, port, and query', () =
     );
 });
 
+test('keeps a reachable non-local aoe url host untouched', () => {
+    assert.equal(
+        rewriteAgentOfEmpiresUrl('http://192.168.31.55:58500/?token=abc123', 'mini-pc.local'),
+        'http://192.168.31.55:58500/?token=abc123'
+    );
+    assert.equal(
+        rewriteAgentOfEmpiresUrl('http://192.168.31.55:58500/?token=abc123', '192.168.31.55'),
+        'http://192.168.31.55:58500/?token=abc123'
+    );
+});
+
+test('still rewrites localhost and 0.0.0.0 aoe url hosts', () => {
+    assert.equal(
+        rewriteAgentOfEmpiresUrl('http://localhost:8080/?token=abc123', '192.168.1.20'),
+        'http://192.168.1.20:8080/?token=abc123'
+    );
+    assert.equal(
+        rewriteAgentOfEmpiresUrl('http://0.0.0.0:58500/?token=abc123', '192.168.1.20'),
+        'http://192.168.1.20:58500/?token=abc123'
+    );
+});
+
 test('clicking a running AoE bookmark checks status, fetches aoe url, and opens its token URL', async () => {
     const calls = [];
     const cockpit = {
