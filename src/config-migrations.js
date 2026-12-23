@@ -1,5 +1,7 @@
 export const CURRENT_CONFIG_SCHEMA_VERSION = 2;
 
+import { isAgentOfEmpiresService } from './agent-of-empires.js';
+
 const LEGACY_SCHEMA_VERSION = 0;
 const APPLICATIONS_GROUP = 'Applications';
 const LAUNCHER_TYPES = new Set(['gotty-launcher', 'application-launcher']);
@@ -29,26 +31,10 @@ function migrateLegacyToV1(config) {
     };
 }
 
-function commandBasename(value) {
-    return String(value || '').trim().split('/').pop()?.toLowerCase() || '';
-}
-
-function isAgentOfEmpiresLauncher(service) {
-    if (service?.type !== 'application-launcher')
-        return false;
-    const launcher = service.applicationLauncher || {};
-    const args = Array.isArray(launcher.args) ? launcher.args : [];
-    const urlArgs = Array.isArray(launcher.urlArgs) ? launcher.urlArgs : [];
-    return commandBasename(launcher.command) === 'aoe'
-        && args[0] === 'serve'
-        && commandBasename(launcher.urlCommand || launcher.command) === 'aoe'
-        && urlArgs[0] === 'url';
-}
-
 function migrateV1ToV2(config) {
     const services = Array.isArray(config.services)
         ? config.services.map(service => {
-            if (!isAgentOfEmpiresLauncher(service))
+            if (!isAgentOfEmpiresService(service))
                 return service;
             const launcher = service.applicationLauncher || {};
             if (Number(launcher.autoStopMinutes) === 0)

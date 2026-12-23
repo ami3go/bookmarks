@@ -34,6 +34,9 @@ try {
                 '@testing-library/react',
                 '@testing-library/dom',
                 'axe-core',
+                // Loaded natively by Node: qrcode's server-side code requires node:fs, which the
+                // ESM test bundle cannot inline (needed by tests that render the full Application).
+                'qrcode',
             ],
             platform: 'node',
             format: 'esm',

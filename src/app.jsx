@@ -30,12 +30,13 @@ function runtimeError(error) {
 }
 
 export const Application = () => {
-    const { config, configError, configMissing, loaded } = useConfiguration();
+    const { config, configError, configMissing, loaded, configLoadedOnce } = useConfiguration();
     const canEdit = useAdminPermission();
     const pageSettings = usePageSettings(config);
     const displayConfig = pageSettings.previewConfig;
     const view = useDashboardView(displayConfig, loaded, pageSettings.open);
     const management = useBookmarkManagement({ config, configError, configMissing, canEdit, view, pageSettings });
+    const loadFailed = Boolean(configError) && !configLoadedOnce;
     const [outputTarget, setOutputTarget] = useState(null);
     const [outputText, setOutputText] = useState('');
     const [outputLoading, setOutputLoading] = useState(false);
@@ -107,6 +108,7 @@ export const Application = () => {
                     onAddBookmark={management.openAdd}
                     onAddApp={() => management.setAddAppOpen(true)}
                     onToggleEditMode={management.toggleEditMode}
+                    addDisabled={loadFailed}
                 />
 
                 {canEdit === false && (
@@ -139,7 +141,12 @@ export const Application = () => {
                     </Alert>
                 )}
 
-                {!loaded ? (
+                {loadFailed ? (
+                    <Alert isInline variant="danger" title={`Could not load ${CONFIG_PATH}`} className="bookmarks-notice">
+                        <p>{runtimeError(configError)}</p>
+                        <Button variant="secondary" onClick={() => window.location.reload()}>Reload page</Button>
+                    </Alert>
+                ) : !loaded ? (
                     <div className="bookmarks-empty" role="status">Loading configuration…</div>
                 ) : config.services.length === 0 ? (
                     <div className="bookmarks-empty bookmarks-empty-first-run">

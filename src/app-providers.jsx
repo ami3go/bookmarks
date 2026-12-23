@@ -11,6 +11,7 @@ export function AppProviders({ children }) {
     const [configError, setConfigError] = useState(null);
     const [configMissing, setConfigMissing] = useState(false);
     const [loaded, setLoaded] = useState(false);
+    const [configLoadedOnce, setConfigLoadedOnce] = useState(false);
     const [canEdit, setCanEdit] = useState(null);
 
     useEffect(() => watchConfiguration(
@@ -19,6 +20,7 @@ export function AppProviders({ children }) {
             setConfigError(null);
             setConfigMissing(false);
             setLoaded(true);
+            setConfigLoadedOnce(true);
         },
         error => {
             setConfigError(error);
@@ -46,8 +48,9 @@ export function AppProviders({ children }) {
         configError,
         configMissing,
         loaded,
+        configLoadedOnce,
         configPath: CONFIG_PATH,
-    }), [config, configError, configMissing, loaded]);
+    }), [config, configError, configMissing, loaded, configLoadedOnce]);
 
     return (
         <PermissionContext.Provider value={canEdit}>

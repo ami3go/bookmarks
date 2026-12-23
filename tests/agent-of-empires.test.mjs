@@ -11,14 +11,15 @@ import {
 import { launcherStates, openService } from '../src/service-runtime.js';
 
 function aoeService(overrides = {}) {
+    const bindHost = overrides.bindHost || '0.0.0.0';
     return {
         id: 'aoe-test',
         type: 'application-launcher',
         name: 'Agent of Empires',
         applicationLauncher: {
             command: '/usr/local/bin/aoe',
-            args: ['serve', '--host', '0.0.0.0', '--daemon'],
-            bindHost: '0.0.0.0',
+            args: ['serve', '--host', bindHost, '--daemon'],
+            bindHost,
             port: 8080,
             startupTimeoutSeconds: 3,
             urlCommand: '/usr/local/bin/aoe',
@@ -67,6 +68,28 @@ test('rewrites aoe url host while preserving token, path, port, and query', () =
     assert.equal(
         rewriteAgentOfEmpiresUrl('http://127.0.0.1:8080/dashboard?token=abc123&view=home', 'mini-pc.local'),
         'http://mini-pc.local:8080/dashboard?token=abc123&view=home'
+    );
+});
+
+test('keeps a reachable non-local aoe url host untouched', () => {
+    assert.equal(
+        rewriteAgentOfEmpiresUrl('http://192.168.31.55:58500/?token=abc123', 'mini-pc.local'),
+        'http://192.168.31.55:58500/?token=abc123'
+    );
+    assert.equal(
+        rewriteAgentOfEmpiresUrl('http://192.168.31.55:58500/?token=abc123', '192.168.31.55'),
+        'http://192.168.31.55:58500/?token=abc123'
+    );
+});
+
+test('still rewrites localhost and 0.0.0.0 aoe url hosts', () => {
+    assert.equal(
+        rewriteAgentOfEmpiresUrl('http://localhost:8080/?token=abc123', '192.168.1.20'),
+        'http://192.168.1.20:8080/?token=abc123'
+    );
+    assert.equal(
+        rewriteAgentOfEmpiresUrl('http://0.0.0.0:58500/?token=abc123', '192.168.1.20'),
+        'http://192.168.1.20:58500/?token=abc123'
     );
 });
 
@@ -182,4 +205,18 @@ test('AoE running state and stop use the native daemon commands', async () => {
     assert.ok(calls.some(args => args[1] === 'serve' && args[2] === '--status'));
     assert.ok(calls.some(args => args[1] === 'serve' && args[2] === '--stop'));
     assert.equal(calls.some(args => args[0] === 'systemctl'), false);
+});
+
+test('agentOfEmpiresRunning returns false when cockpit.spawn rejects for executable lookup', async () => {
+    const cockpit = {
+        spawn: async args => {
+            if (args[0] === 'command' && args[1] === '-v') {
+                throw new Error('Executable "aoe" was not found ...');
+            }
+            throw new Error(`Unexpected command: ${args.join(' ')}`);
+        },
+    };
+    const service = aoeService();
+
+    assert.equal(await agentOfEmpiresRunning(cockpit, service), false);
 });

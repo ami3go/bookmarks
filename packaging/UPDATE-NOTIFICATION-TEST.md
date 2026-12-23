@@ -96,3 +96,23 @@ sudo sh packaging/local-apt-test.sh remove
 
 This removes only the temporary local APT source and repository directory. It
 does not downgrade an already installed `0.5.0-3` package.
+
+## 7. Optional: GitHub release fallback
+
+Standalone `.deb` and prebuilt tarball installations are not represented by an
+APT repository candidate. On those installations the plugin instead reads the
+latest published GitHub release through Cockpit's host-side HTTP bridge.
+
+To verify the fallback without changing the installed package:
+
+1. Install a release or prebuilt build that is older than the latest published
+   GitHub release.
+2. Confirm `apt-cache policy cockpit-bookmarks` does not show a newer
+   repository candidate.
+3. Reload Cockpit Bookmarks. The page should show the newer GitHub version with
+   a **View release** link.
+4. Confirm the link opens `https://github.com/ami3go/bookmarks/releases`.
+
+The check is optional and silent: an offline host, blocked outbound network,
+GitHub API rate limit, or missing Cockpit HTTP support must leave the page
+working without an update notice.

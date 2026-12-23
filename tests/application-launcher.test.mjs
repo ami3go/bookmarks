@@ -14,6 +14,7 @@ import {
     parseApplicationArguments,
     rewriteApplicationUrl,
     validateApplicationDraft,
+    waitForApplicationUrl,
 } from '../src/application-launcher.js';
 import {
     AGENT_OF_EMPIRES_DEFAULT_PORT,
@@ -95,6 +96,29 @@ test('extracts printed URLs and rewrites only local hostname', () => {
 test('uses first capture group when URL pattern contains one', () => {
     const output = 'READY url=[http://127.0.0.1:47300/path?q=1]';
     assert.equal(extractApplicationUrl(output, 'url=\\[(https?://[^\\]]+)\\]'), 'http://127.0.0.1:47300/path?q=1');
+});
+
+test('recovers a startup URL pushed out of the tail by a noisy launcher', async () => {
+    const service = {
+        id: 'app-test',
+        applicationLauncher: { startupTimeoutSeconds: 3 },
+    };
+    const cockpit = {
+        spawn: async args => {
+            if (args[0] === 'id')
+                return '1000\n';
+            if (args[0] === 'head')
+                return 'dsh web: http://192.168.31.198:47302/?token=abc123\n';
+            if (args[0] === 'tail')
+                return 'noise from a long running application\n'.repeat(2000);
+            throw new Error(`Unexpected command: ${args[0]}`);
+        },
+    };
+
+    assert.equal(
+        await waitForApplicationUrl(cockpit, service, 'mini-pc.local'),
+        'http://192.168.31.198:47302/?token=abc123'
+    );
 });
 
 test('validates web launcher parameters including no-timeout mode', () => {
