@@ -11,14 +11,15 @@ import {
 import { launcherStates, openService } from '../src/service-runtime.js';
 
 function aoeService(overrides = {}) {
+    const bindHost = overrides.bindHost || '0.0.0.0';
     return {
         id: 'aoe-test',
         type: 'application-launcher',
         name: 'Agent of Empires',
         applicationLauncher: {
             command: '/usr/local/bin/aoe',
-            args: ['serve', '--host', '0.0.0.0', '--daemon'],
-            bindHost: '0.0.0.0',
+            args: ['serve', '--host', bindHost, '--daemon'],
+            bindHost,
             port: 8080,
             startupTimeoutSeconds: 3,
             urlCommand: '/usr/local/bin/aoe',

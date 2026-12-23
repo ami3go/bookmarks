@@ -128,7 +128,7 @@ export async function startAgentOfEmpires(cockpit, service, hostname = '') {
     }
 
     const configuredPort = Number(app.port);
-    const args = ['serve', '--host', '0.0.0.0', '--daemon'];
+    const args = ['serve', '--host', app.bindHost || '0.0.0.0', '--daemon'];
     if (Number.isInteger(configuredPort) && configuredPort > 0 && configuredPort !== AGENT_OF_EMPIRES_DEFAULT_PORT)
         args.push('--port', String(configuredPort));
 
