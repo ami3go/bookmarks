@@ -1,4 +1,6 @@
-export const CURRENT_CONFIG_SCHEMA_VERSION = 1;
+export const CURRENT_CONFIG_SCHEMA_VERSION = 2;
+
+import { isAgentOfEmpiresService } from './agent-of-empires.js';
 
 const LEGACY_SCHEMA_VERSION = 0;
 const APPLICATIONS_GROUP = 'Applications';
@@ -29,6 +31,31 @@ function migrateLegacyToV1(config) {
     };
 }
 
+function migrateV1ToV2(config) {
+    const services = Array.isArray(config.services)
+        ? config.services.map(service => {
+            if (!isAgentOfEmpiresService(service))
+                return service;
+            const launcher = service.applicationLauncher || {};
+            if (Number(launcher.autoStopMinutes) === 0)
+                return service;
+            return {
+                ...service,
+                applicationLauncher: {
+                    ...launcher,
+                    autoStopMinutes: 0,
+                },
+            };
+        })
+        : config.services;
+
+    return {
+        ...config,
+        schemaVersion: 2,
+        services,
+    };
+}
+
 export function migrateConfiguration(value) {
     if (!value || typeof value !== 'object')
         return value;
@@ -42,6 +69,11 @@ export function migrateConfiguration(value) {
     if (version === LEGACY_SCHEMA_VERSION) {
         config = migrateLegacyToV1(config);
         version = 1;
+    }
+
+    if (version === 1) {
+        config = migrateV1ToV2(config);
+        version = 2;
     }
 
     if (version !== CURRENT_CONFIG_SCHEMA_VERSION)

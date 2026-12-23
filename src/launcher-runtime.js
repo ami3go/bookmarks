@@ -126,6 +126,28 @@ export async function readLauncherOutput(cockpit, unit, maxBytes = 65536) {
     }
 }
 
+// A launcher's browser URL is normally printed at startup. Noisy applications
+// can push that line out of a tail-only read, so URL recovery also looks at the
+// beginning of the current run's output.
+export async function readLauncherUrlOutput(cockpit, unit, maxBytes = 65536) {
+    let path;
+    try {
+        path = await launcherOutputFile(cockpit, unit);
+    } catch (_) {
+        return '';
+    }
+    const size = String(Math.max(1, maxBytes));
+    const read = async command => {
+        try {
+            return await cockpit.spawn([command, '-c', size, '--', path], { err: 'ignore' });
+        } catch (_) {
+            return '';
+        }
+    };
+    const [head, tail] = await Promise.all([read('head'), read('tail')]);
+    return `${head}\n${tail}`;
+}
+
 export async function userUnitActive(cockpit, unit) {
     try {
         await cockpit.spawn(['systemctl', '--user', 'is-active', '--quiet', unit], { err: 'ignore' });

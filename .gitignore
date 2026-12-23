@@ -4,3 +4,6 @@
 node_modules/
 dist/
 *.map
+
+# Local OpenCode instance (contains API key — never commit)
+.opencode-1/

@@ -38,7 +38,7 @@ function messageFor(error) {
     }
 }
 
-export function TerminalLauncherManager({ inline = false, visible = true, onOpenChange }) {
+export function TerminalLauncherManager({ visible = true, onOpenChange }) {
     const allowed = useAdminPermission();
     const [open, setOpen] = useState(false);
     const [launchers, setLaunchers] = useState([]);

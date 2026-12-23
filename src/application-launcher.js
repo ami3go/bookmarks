@@ -6,7 +6,7 @@ import {
     formatArgumentLines,
     parseArgumentLines,
     prepareLauncherOutput,
-    readLauncherOutput,
+    readLauncherUrlOutput,
     readUserUnitJournal,
     resolveExecutablePath,
     sleep,
@@ -208,7 +208,7 @@ export function buildApplicationSystemdRunArguments(service, hostname = '', outp
 
 async function currentRunOutput(cockpit, service) {
     const unit = applicationUnitName(service.id);
-    const output = await readLauncherOutput(cockpit, unit);
+    const output = await readLauncherUrlOutput(cockpit, unit);
     if (String(output || '').trim())
         return output;
     // Units created by older releases wrote to the journal, so retain a
@@ -217,6 +217,7 @@ async function currentRunOutput(cockpit, service) {
 }
 
 export function extractApplicationUrl(output, pattern = DEFAULT_APPLICATION_LAUNCHER.urlPattern) {
+    // eslint-disable-next-line no-control-regex -- intentional ANSI escape sequence
     const text = String(output || '').replace(/\x1B\[[0-?]*[ -/]*[@-~]/g, '');
     let regex;
     try {

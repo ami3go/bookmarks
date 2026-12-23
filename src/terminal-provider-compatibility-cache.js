@@ -11,7 +11,12 @@ export async function checkTerminalProviderCompatibilityCached(cockpit, provider
     if (!compatibilityCache.has(key)) {
         compatibilityCache.set(key, Promise.resolve(
             checkTerminalProviderCompatibility(cockpit, provider, binary)
-        ).catch(error => {
+        ).then(result => {
+            if (!(result.available && result.supported)) {
+                compatibilityCache.delete(key);
+            }
+            return result;
+        }).catch(error => {
             compatibilityCache.delete(key);
             throw error;
         }));

@@ -15,6 +15,8 @@ export function useLauncherStates(services, intervalMs = 15000) {
         setRefreshing(true);
         try {
             setStates(await launcherStates(launchers));
+        } catch (_) {
+            // Keep previous states on error
         } finally {
             setRefreshing(false);
         }
