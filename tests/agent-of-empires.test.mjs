@@ -205,3 +205,17 @@ test('AoE running state and stop use the native daemon commands', async () => {
     assert.ok(calls.some(args => args[1] === 'serve' && args[2] === '--stop'));
     assert.equal(calls.some(args => args[0] === 'systemctl'), false);
 });
+
+test('agentOfEmpiresRunning returns false when cockpit.spawn rejects for executable lookup', async () => {
+    const cockpit = {
+        spawn: async args => {
+            if (args[0] === 'command' && args[1] === '-v') {
+                throw new Error('Executable "aoe" was not found ...');
+            }
+            throw new Error(`Unexpected command: ${args.join(' ')}`);
+        },
+    };
+    const service = aoeService();
+
+    assert.equal(await agentOfEmpiresRunning(cockpit, service), false);
+});

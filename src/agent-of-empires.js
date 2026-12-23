@@ -99,8 +99,12 @@ async function waitForUrl(cockpit, executable, hostname, attempts) {
 export async function agentOfEmpiresRunning(cockpit, service) {
     if (!cockpit?.spawn)
         return false;
-    const executable = await aoeExecutable(cockpit, service);
-    return aoeRunningWithExecutable(cockpit, executable);
+    try {
+        const executable = await aoeExecutable(cockpit, service);
+        return aoeRunningWithExecutable(cockpit, executable);
+    } catch (_) {
+        return false;
+    }
 }
 
 export async function startAgentOfEmpires(cockpit, service, hostname = '') {

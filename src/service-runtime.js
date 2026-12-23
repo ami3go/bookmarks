@@ -273,8 +273,12 @@ export async function launcherStates(services, cockpit = window.cockpit) {
     }
 
     await Promise.all(nativeAoE.map(async service => {
-        if (await agentOfEmpiresRunning(cockpit, service))
-            result.set(service.id, 'running');
+        try {
+            if (await agentOfEmpiresRunning(cockpit, service))
+                result.set(service.id, 'running');
+        } catch (_) {
+            // Ignore errors from individual AoE service probes
+        }
     }));
 
     // Handle Docker launchers
