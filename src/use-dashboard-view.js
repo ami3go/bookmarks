@@ -71,8 +71,8 @@ export function useDashboardView(config, loaded = true, settingsPreview = false)
                 ...service,
                 sourceIndex: index,
                 resolvedUrl: expandUrl(service.url, hostname),
+                invalidUrl: !allowedUrl(expandUrl(service.url, hostname)),
             }))
-            .filter(service => allowedUrl(service.resolvedUrl))
             .filter(service => groupFilter === 'all' || serviceGroup(service) === groupFilter)
             .filter(service => {
                 if (!needle)

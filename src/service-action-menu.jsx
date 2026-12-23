@@ -82,13 +82,14 @@ export function ServiceActionMenu({
                         resolvedUrl: selectedEndpoint.url,
                         openMode: 'new-tab',
                     }))}
+                    isDisabled={service.invalidUrl}
                 >
                     Open in new tab
                 </DropdownItem>
-                <DropdownItem key="copy" onClick={select(() => copyAddress(selectedEndpoint.url).catch(() => {}))}>
+                <DropdownItem key="copy" onClick={select(() => copyAddress(selectedEndpoint.url).catch(() => {}))} isDisabled={service.invalidUrl}>
                     Copy URL
                 </DropdownItem>
-                <DropdownItem key="qr" onClick={select(onShowQr)}>
+                <DropdownItem key="qr" onClick={select(onShowQr)} isDisabled={service.invalidUrl}>
                     Show QR code
                 </DropdownItem>
 

@@ -102,7 +102,13 @@ export function ServiceCard({
         >
             <CardTitle>
                 <div className="bookmark-title-row">
-                    {launcher && !editMode ? (
+                    {service.invalidUrl ? (
+                        <div className="bookmark-title-main">
+                            <span className="bookmark-icon" aria-hidden="true">{service.icon || '↗'}</span>
+                            <span>{service.name || 'Unnamed service'}</span>
+                            {service.favorite === true && <span aria-hidden="true" title="Favorite">★</span>}
+                        </div>
+                    ) : launcher && !editMode ? (
                         <button
                             type="button"
                             className="bookmark-title-main bookmark-launcher-primary"
@@ -169,6 +175,11 @@ export function ServiceCard({
                 </div>
             </CardTitle>
             <CardBody>
+                {service.invalidUrl && (
+                    <div className="bookmark-meta">
+                        <span className="bookmark-field-error">Invalid URL</span>
+                    </div>
+                )}
                 {endpoints.length > 1 && (
                     <div
                         className="bookmark-endpoint-picker"
@@ -186,19 +197,21 @@ export function ServiceCard({
                 )}
                 <p className="bookmark-description">{service.description || selectedEndpoint.url}</p>
                 <div className="bookmark-meta">
-                    {launcher && (
+                    {launcher && !service.invalidUrl && (
                         <span className={`bookmark-launcher-state is-${runtimeState}`} title={`Launcher is ${runtimeState}`}>
                             {runtimeState === 'running' ? 'Running' : runtimeState === 'failed' ? 'Failed' : 'Stopped'}
                         </span>
                     )}
-                    <span
-                        className={`bookmark-service-status is-${serviceStatus.state}`}
-                        title={serviceStatus.reason || `${statusLabel(serviceStatus)} from the Cockpit host`}
-                        data-service-status-key={statusKey}
-                    >
-                        <span aria-hidden="true" />
-                        {statusLabel(serviceStatus)}
-                    </span>
+                    {!service.invalidUrl && (
+                        <span
+                            className={`bookmark-service-status is-${serviceStatus.state}`}
+                            title={serviceStatus.reason || `${statusLabel(serviceStatus)} from the Cockpit host`}
+                            data-service-status-key={statusKey}
+                        >
+                            <span aria-hidden="true" />
+                            {statusLabel(serviceStatus)}
+                        </span>
+                    )}
                     {Array.isArray(service.tags) && service.tags.map(tag => (
                         <span className="bookmark-tag" key={tag}>{tag}</span>
                     ))}

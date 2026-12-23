@@ -328,3 +328,64 @@ test('launcher Stop/Restart/View output actions are only offered to administrato
         cleanup();
     }
 });
+
+// Manager-authored test (hybrid workflow): invalid-URL bookmarks are hidden from viewers but remain
+// visible and fixable for administrators in edit mode (#83).
+test('invalid-URL bookmarks are hidden from viewers and shown with a badge in edit mode', async () => {
+    const { ServiceGroup } = await import('../src/service-group.jsx');
+    const noop = () => {};
+    const services = [
+        { id: 'ok', sourceIndex: 0, name: 'Valid', url: 'http://{host}:3000', resolvedUrl: 'http://mini-pc.local:3000', invalidUrl: false },
+        { id: 'bad', sourceIndex: 1, name: 'Broken', url: 'http:/typo', resolvedUrl: 'http:/typo', invalidUrl: true },
+    ];
+    const props = {
+        sectionIndex: 0,
+        collapseKey: 'group:Ungrouped',
+        group: 'Ungrouped',
+        services,
+        isFavorites: false,
+        isCollapsed: false,
+        groups: ['Ungrouped'],
+        configServices: services,
+        statuses: {},
+        launcherStates: new Map(),
+        hostname: 'mini-pc.local',
+        saving: false,
+        selectedBookmark: null,
+        dragSource: null,
+        compactMode: false,
+        onToggleGroupCollapsed: noop,
+        onMoveGroupWithinOrder: noop,
+        onSelectService: noop,
+        onOpenService: noop,
+        onStopLauncher: noop,
+        onRestartLauncher: noop,
+        onViewOutput: noop,
+        onSetSelectedBookmark: noop,
+        onSetDragSource: noop,
+        onReorderBetween: noop,
+        onOpenEdit: noop,
+        onToggleFavorite: noop,
+        onDuplicateService: noop,
+        onOpenMoveToGroup: noop,
+        onMoveWithinGroup: noop,
+        onRequestDelete: noop,
+        onShowQr: noop,
+    };
+    try {
+        const { container: viewer } = render(<ServiceGroup {...props} editMode={false} canEdit={false} />);
+        assert.equal(viewer.querySelectorAll('.bookmark-card').length, 1);
+        assert.equal(viewer.textContent.includes('Invalid URL'), false);
+        assert.equal(viewer.textContent.includes('Broken'), false);
+        cleanup();
+
+        const { container: editor } = render(<ServiceGroup {...props} editMode canEdit />);
+        const cards = editor.querySelectorAll('.bookmark-card');
+        assert.equal(cards.length, 2);
+        assert.match(editor.textContent, /Invalid URL/);
+        // In edit mode every title is a non-link by design; the invalid entry must never become a link.
+        assert.equal(editor.querySelectorAll('a.bookmark-card-primary-link').length, 0);
+    } finally {
+        cleanup();
+    }
+});
