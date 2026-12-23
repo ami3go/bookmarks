@@ -446,7 +446,7 @@ export function useBookmarkManagement({ config, configError, configMissing, canE
     };
 
     const exportConfig = () => {
-        const blob = new Blob([CONFIG_SYNTAX.stringify(config)], { type: 'application/json' });
+        const blob = new Blob([CONFIG_SYNTAX.stringify({ ...config, history: [] })], { type: 'application/json' });
         const url = URL.createObjectURL(blob);
         const link = document.createElement('a');
         link.href = url;
@@ -556,7 +556,13 @@ export function useBookmarkManagement({ config, configError, configMissing, canE
         moveBookmarkToGroup,
         toggleFavorite,
         duplicateService,
-        openService: openConfiguredService,
+        openService: service => {
+            if (isLauncherService(service) && !service?.id) {
+                setNotice({ variant: 'danger', text: 'This launcher has no stable ID and cannot be started safely. Add an id to the bookmark in the configuration file.' });
+                return null;
+            }
+            return openConfiguredService(service);
+        },
         selectService,
         reorderBetween,
         moveWithinGroup,
