@@ -556,7 +556,13 @@ export function useBookmarkManagement({ config, configError, configMissing, canE
         moveBookmarkToGroup,
         toggleFavorite,
         duplicateService,
-        openService: openConfiguredService,
+        openService: service => {
+            if (isLauncherService(service) && !service?.id) {
+                setNotice({ variant: 'danger', text: 'This launcher has no stable ID and cannot be started safely. Add an id to the bookmark in the configuration file.' });
+                return null;
+            }
+            return openConfiguredService(service);
+        },
         selectService,
         reorderBetween,
         moveWithinGroup,
