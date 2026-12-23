@@ -126,3 +126,49 @@ test('launcher state parsing and lookup use one batched systemctl query', async 
     assert.equal(states.get('web'), 'failed');
     assert.equal(states.has('plain'), false);
 });
+
+test('launcherStates returns stopped states when aoe executable lookup fails', async () => {
+    const calls = [];
+    const cockpit = {
+        spawn: async args => {
+            calls.push(args);
+            // Simulate that the aoe command is not found
+            if (args[0] === 'command' && args[1] === '-v') {
+                throw new Error('Executable "aoe" was not found ...');
+            }
+            // For systemctl, return empty output to simulate no services
+            if (args[0] === 'systemctl') {
+                return '';
+            }
+            throw new Error(`Unexpected command: ${args.join(' ')}`);
+        },
+    };
+
+    const aoeService = {
+        id: 'aoe-test',
+        type: 'application-launcher',
+        integration: 'agent-of-empires',
+        applicationLauncher: {
+            command: 'aoe',
+            args: ['serve', '--host', '0.0.0.0', '--daemon'],
+            bindHost: '0.0.0.0',
+            port: 8080,
+            startupTimeoutSeconds: 3,
+            urlCommand: 'aoe',
+            urlArgs: ['url'],
+        },
+    };
+
+    const terminalService = {
+        id: 'terminal-test',
+        type: 'gotty-launcher',
+        name: 'Terminal Test',
+        url: 'http://{host}:47200/cb-gotty-terminal-test/',
+    };
+
+    const states = await launcherStates([aoeService, terminalService], cockpit);
+
+    // Should return stopped for both services even though one is AoE and one is terminal
+    assert.equal(states.get('aoe-test'), 'stopped');
+    assert.equal(states.get('terminal-test'), 'stopped');
+});

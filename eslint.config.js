@@ -1,4 +1,6 @@
 import reactHooks from 'eslint-plugin-react-hooks';
+import js from '@eslint/js';
+import reactPlugin from 'eslint-plugin-react';
 
 const browserGlobals = {
     Blob: 'readonly',
@@ -35,6 +37,7 @@ export default [
     {
         ignores: ['dist/**', 'release/**', '.ui-test-tmp/**', 'node_modules/**'],
     },
+    js.configs.recommended,
     {
         files: ['src/**/*.{js,jsx}', 'tests-ui/**/*.{js,jsx,mjs}'],
         languageOptions: {
@@ -48,10 +51,19 @@ export default [
         },
         plugins: {
             'react-hooks': reactHooks,
+            react: reactPlugin,
         },
         rules: {
             'react-hooks/rules-of-hooks': 'error',
             'react-hooks/exhaustive-deps': 'error',
+            'no-unused-vars': ['error', { caughtErrors: 'none', ignoreRestSiblings: true }],
+            'react/jsx-uses-vars': 'error',
+            'react/jsx-uses-react': 'error',
+        },
+        settings: {
+            react: {
+                version: '18.3',
+            },
         },
     },
     {
@@ -64,6 +76,9 @@ export default [
                 Buffer: 'readonly',
                 process: 'readonly',
             },
+        },
+        rules: {
+            'no-unused-vars': ['error', { caughtErrors: 'none', ignoreRestSiblings: true, argsIgnorePattern: '^_' }],
         },
     },
 ];

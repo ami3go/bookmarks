@@ -85,7 +85,7 @@ test('leaves explicitly configured paths untouched', async () => {
 test('fails with the searched PATH when a bare executable is missing', async () => {
     let calls = 0;
     const cockpit = {
-        spawn: async args => {
+        spawn: async () => {
             calls += 1;
             return calls === 1 ? '' : '/usr/local/bin:/usr/bin:/bin';
         },

@@ -291,3 +291,88 @@ test('useBookmarkManagement writes an added bookmark through a fake cockpit.file
     assert.equal(stored.services[0].name, 'Created through hook');
     assert.equal(stored.services[0].url, 'http://created.test');
 });
+
+// Manager-authored tests (hybrid workflow): the worker implemented the behaviour; these tests were
+// written and verified by the manager because the worker's attempts were placeholders.
+
+function OpenServiceHarness({ service }) {
+    const management = useBookmarkManagement({
+        config: { ...BASE_CONFIG, services: [service] },
+        configError: null,
+        configMissing: false,
+        canEdit: true,
+        view: { hostname: 'mini-pc.local', query: '', setQuery() {}, groupFilter: 'all', setGroupFilter() {}, groups: [], setDragSource() {} },
+        pageSettings: { open: false, draft: {}, error: '', close() {}, openFor() {}, setOpen() {}, setDraft() {}, setError() {} },
+    });
+    return (
+        <>
+            <button type="button" onClick={() => management.openService(service)}>Open service</button>
+            <output data-testid="open-service-notice">{management.notice?.text || ''}</output>
+        </>
+    );
+}
+
+const idLessLauncher = {
+    type: 'gotty-launcher',
+    name: 'Terminal',
+    url: 'http://mini-pc.local:47200/cb-gotty-t/',
+    gottyLauncher: { provider: 'gotty', binary: 'gotty', command: 'bash', port: 47200, address: '{host}', autoStopMinutes: 0 },
+};
+
+test('openService refuses to start a launcher without an id and explains why', async () => {
+    const originalOpen = window.open;
+    let opened = 0;
+    window.open = () => { opened += 1; return null; };
+    window.cockpit = { message: error => error?.message || String(error) };
+    try {
+        render(<OpenServiceHarness service={idLessLauncher} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Open service' }));
+        assert.equal(opened, 0, 'a launcher without an id must not be started');
+        await waitFor(() => assert.match(screen.getByTestId('open-service-notice').textContent, /no stable ID/));
+    } finally {
+        window.open = originalOpen;
+        cleanup();
+    }
+});
+
+test('openService still opens a launcher that has an id', () => {
+    const originalOpen = window.open;
+    let opened = 0;
+    window.open = () => { opened += 1; return null; };
+    window.cockpit = { message: error => error?.message || String(error) };
+    try {
+        render(<OpenServiceHarness service={{ ...idLessLauncher, id: 'terminal-1' }} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Open service' }));
+        assert.equal(opened, 1);
+        assert.equal(screen.getByTestId('open-service-notice').textContent, '');
+    } finally {
+        window.open = originalOpen;
+        cleanup();
+    }
+});
+
+test('a configuration read failure shows an explicit error state instead of the first-run prompt', async () => {
+    const { AppProviders } = await import('../src/app-providers.jsx');
+    const { Application } = await import('../src/app.jsx');
+    window.cockpit = {
+        message: error => error?.message || String(error),
+        permission: () => ({ allowed: true, addEventListener() {}, removeEventListener() {}, close() {} }),
+        file: () => ({
+            watch: callback => {
+                callback(null, null, new Error('permission denied'));
+                return { remove() {} };
+            },
+            close() {},
+        }),
+    };
+    try {
+        render(<AppProviders><Application /></AppProviders>);
+        await waitFor(() => assert.match(document.body.textContent, /Could not load \/etc\/cockpit\/cockpit-bookmarks\.json/));
+        assert.match(document.body.textContent, /permission denied/);
+        assert.doesNotMatch(document.body.textContent, /Add your first bookmark/);
+        assert.equal(screen.getByRole('button', { name: 'Add bookmark' }).disabled, true);
+        assert.equal(screen.getByRole('button', { name: 'Add app' }).disabled, true);
+    } finally {
+        cleanup();
+    }
+});

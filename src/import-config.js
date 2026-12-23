@@ -1,5 +1,4 @@
 import {
-    HISTORY_LIMIT,
     editableBookmark,
     normalizeConfig,
     normalizeGroupOrder,
@@ -22,6 +21,13 @@ import {
     terminalProviderLabel,
     validateLauncherDraft,
 } from './terminal-launcher.js';
+import {
+    DOCKER_LAUNCHER_TYPE,
+    buildDockerService,
+    dockerDraft,
+    normalizeDockerLauncher,
+    validateDockerDraft,
+} from './docker-launcher.js';
 
 function firstValidationError(errors) {
     return Object.values(errors || {}).find(Boolean) || '';
@@ -43,6 +49,14 @@ function normalizeApplicationImport(service, index) {
     if (error)
         throw new Error(`Bookmark ${index + 1}: ${error}`);
     return buildApplicationService(draft, service);
+}
+
+function normalizeDockerImport(service, index) {
+    const draft = dockerDraft({ ...service, dockerLauncher: service.dockerLauncher });
+    const error = firstValidationError(validateDockerDraft(draft));
+    if (error)
+        throw new Error(`Bookmark ${index + 1}: ${error}`);
+    return buildDockerService(draft, service);
 }
 
 function normalizeBookmarkImport(service, index, hostname) {
@@ -82,6 +96,24 @@ export function launcherImportSummary(service) {
         };
     }
 
+    if (service?.type === DOCKER_LAUNCHER_TYPE) {
+        const launcher = normalizeDockerLauncher(service.dockerLauncher);
+        const volumes = (launcher.volumes || []).map(volume => volume.split(':')[0]);
+        const environment = (launcher.environment || []).map(env => env.split('=')[0]);
+        return {
+            id: service.id,
+            name: String(service.name || 'Docker container'),
+            kind: 'Docker container',
+            command: `${launcher.image} ${launcher.command.join(' ')}`,
+            bind: `${launcher.bindAddress} (${(launcher.ports || []).map(p => p.host).join(', ')})`,
+            volumes,
+            environment,
+            writable: null,
+            timeout: launcher.autoStopMinutes > 0 ? `${launcher.autoStopMinutes} min` : 'No timeout',
+            binaryWarning: false,
+        };
+    }
+
     return null;
 }
 
@@ -94,6 +126,8 @@ export function normalizeImportedConfiguration(value, hostname) {
             return normalizeTerminalImport(service, index);
         if (service.type === APPLICATION_LAUNCHER_TYPE)
             return normalizeApplicationImport(service, index);
+        if (service.type === DOCKER_LAUNCHER_TYPE)
+            return normalizeDockerImport(service, index);
         return normalizeBookmarkImport(service, index, hostname);
     });
 
@@ -102,7 +136,7 @@ export function normalizeImportedConfiguration(value, hostname) {
         schemaVersion: CURRENT_CONFIG_SCHEMA_VERSION,
         groupOrder: normalizeGroupOrder(services, config.groupOrder),
         services,
-        history: Array.isArray(config.history) ? config.history.slice(-HISTORY_LIMIT) : [],
+        history: [],
     };
     const launchers = services.map(launcherImportSummary).filter(Boolean);
     Object.defineProperty(normalized, 'importInfo', {

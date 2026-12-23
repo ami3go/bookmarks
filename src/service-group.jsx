@@ -43,6 +43,8 @@ export function ServiceGroup({
 }) {
     const headingId = `bookmark-group-heading-${sectionIndex}`;
 
+    const visibleServices = editMode && canEdit === true ? services : services.filter(service => !service.invalidUrl);
+
     return (
         <section className={`bookmark-group-section${isFavorites ? ' is-favorites' : ''}`} aria-labelledby={headingId}>
             <div className="bookmark-group-heading">
@@ -56,7 +58,7 @@ export function ServiceGroup({
                     <span aria-hidden="true">{isCollapsed ? '▸' : '▾'}</span>
                 </Button>
                 <h2 id={headingId}>{group}</h2>
-                <span>{services.length}</span>
+                <span>{visibleServices.length}</span>
                 {editMode && canEdit === true && !isFavorites && groups.length > 1 && (
                     <div className="bookmark-group-order-actions" onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
                         <Button variant="plain" aria-label={`Move ${group} group up`} title="Move group up" isDisabled={groups[0] === group || saving} onClick={() => onMoveGroupWithinOrder(group, -1)}>↑</Button>
@@ -67,7 +69,7 @@ export function ServiceGroup({
 
             {!isCollapsed && (
                 <div className={`bookmarks-grid${compactMode ? ' is-compact' : ''}`}>
-                    {services.map(service => {
+                    {visibleServices.map(service => {
                         const siblingIndexes = isFavorites ? [] : configServices
                             .map((item, index) => ({ item, index }))
                             .filter(({ item }) => serviceGroup(item) === serviceGroup(service))

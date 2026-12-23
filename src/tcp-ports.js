@@ -24,6 +24,14 @@ export function configuredLauncherPorts(services = []) {
             if (Number.isInteger(port))
                 ports.add(port);
         }
+        // Add Docker launcher host ports
+        if (service?.dockerLauncher?.ports) {
+            for (const portSpec of service.dockerLauncher.ports) {
+                const port = Number(portSpec.host);
+                if (Number.isInteger(port))
+                    ports.add(port);
+            }
+        }
     }
     return ports;
 }
