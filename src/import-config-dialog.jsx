@@ -38,6 +38,12 @@ export function ImportConfigDialog({ candidate, onClose, error, onConfirm, editM
                                             <strong>{launcher.name} · {launcher.kind}</strong>
                                             <code>{launcher.command}</code>
                                             <span>Bind: {launcher.bind} · Timeout: {launcher.timeout}</span>
+                                            {launcher.volumes && launcher.volumes.length > 0 && (
+                                                <span>Volumes: {launcher.volumes.join(', ')}</span>
+                                            )}
+                                            {launcher.environment && launcher.environment.length > 0 && (
+                                                <span>Environment: {launcher.environment.join(', ')}</span>
+                                            )}
                                             {launcher.writable === true && <span>Writable terminal input: enabled</span>}
                                             {launcher.binaryWarning && (
                                                 <span className="bookmark-field-error">The configured terminal binary is not named gotty or ttyd.</span>

@@ -217,6 +217,7 @@ async function currentRunOutput(cockpit, service) {
 }
 
 export function extractApplicationUrl(output, pattern = DEFAULT_APPLICATION_LAUNCHER.urlPattern) {
+    // eslint-disable-next-line no-control-regex -- intentional ANSI escape sequence
     const text = String(output || '').replace(/\x1B\[[0-?]*[ -/]*[@-~]/g, '');
     let regex;
     try {

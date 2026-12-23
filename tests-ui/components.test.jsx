@@ -55,7 +55,7 @@ if (!dom.window.matchMedia) {
 if (!dom.window.scrollTo)
     dom.window.scrollTo = () => {};
 
-const { cleanup, fireEvent, render, screen, within } = await import('@testing-library/react');
+const { cleanup, fireEvent, render, screen, waitFor, within } = await import('@testing-library/react');
 const { DashboardHeader } = await import('../src/dashboard-header.jsx');
 const { PageSettingsDialog } = await import('../src/page-settings-dialog.jsx');
 const { ApplicationLauncherFields, TerminalLauncherFields } = await import('../src/launcher-form-fields.jsx');
@@ -283,4 +283,109 @@ test('update notification prefers an installable APT candidate over GitHub relea
     assert.ok(await screen.findByRole('button', { name: 'Software Updates' }));
     assert.match(screen.getByRole('status').textContent, /0\.5\.1-1/);
     assert.equal(githubRequests, 0);
+});
+
+// Manager-authored test (hybrid workflow): launcher runtime actions follow the Applications manager and
+// are only offered to administrators.
+test('launcher Stop/Restart/View output actions are only offered to administrators', async () => {
+    const { ServiceActionMenu } = await import('../src/service-action-menu.jsx');
+    const noop = () => {};
+    const service = { id: 't1', type: 'gotty-launcher', name: 'Terminal', url: 'http://mini-pc.local:47200/cb-gotty-t/' };
+    const props = {
+        service,
+        selectedEndpoint: { label: 'Primary', url: service.url },
+        launcherState: 'running',
+        editMode: false,
+        saving: false,
+        canMoveUp: false,
+        canMoveDown: false,
+        onOpenService: noop,
+        onStopLauncher: noop,
+        onRestartLauncher: noop,
+        onViewOutput: noop,
+        onShowQr: noop,
+        onEdit: noop,
+        onToggleFavorite: noop,
+        onDuplicate: noop,
+        onMoveToGroup: noop,
+        onMoveWithinGroup: noop,
+        onDelete: noop,
+    };
+    const renderMenu = canEdit => render(<ServiceActionMenu {...props} canEdit={canEdit} />);
+    try {
+        renderMenu(false);
+        fireEvent.click(screen.getByRole('button', { name: 'Actions for Terminal' }));
+        await waitFor(() => assert.ok(screen.queryByText('Open in new tab')));
+        assert.equal(screen.queryByText('Stop'), null, 'non-admins must not see launcher runtime actions');
+        assert.equal(screen.queryByText('View output'), null);
+        cleanup();
+
+        renderMenu(true);
+        fireEvent.click(screen.getByRole('button', { name: 'Actions for Terminal' }));
+        await waitFor(() => assert.ok(screen.queryByText('Stop')));
+        assert.ok(screen.queryByText('View output'));
+    } finally {
+        cleanup();
+    }
+});
+
+// Manager-authored test (hybrid workflow): invalid-URL bookmarks are hidden from viewers but remain
+// visible and fixable for administrators in edit mode (#83).
+test('invalid-URL bookmarks are hidden from viewers and shown with a badge in edit mode', async () => {
+    const { ServiceGroup } = await import('../src/service-group.jsx');
+    const noop = () => {};
+    const services = [
+        { id: 'ok', sourceIndex: 0, name: 'Valid', url: 'http://{host}:3000', resolvedUrl: 'http://mini-pc.local:3000', invalidUrl: false },
+        { id: 'bad', sourceIndex: 1, name: 'Broken', url: 'http:/typo', resolvedUrl: 'http:/typo', invalidUrl: true },
+    ];
+    const props = {
+        sectionIndex: 0,
+        collapseKey: 'group:Ungrouped',
+        group: 'Ungrouped',
+        services,
+        isFavorites: false,
+        isCollapsed: false,
+        groups: ['Ungrouped'],
+        configServices: services,
+        statuses: {},
+        launcherStates: new Map(),
+        hostname: 'mini-pc.local',
+        saving: false,
+        selectedBookmark: null,
+        dragSource: null,
+        compactMode: false,
+        onToggleGroupCollapsed: noop,
+        onMoveGroupWithinOrder: noop,
+        onSelectService: noop,
+        onOpenService: noop,
+        onStopLauncher: noop,
+        onRestartLauncher: noop,
+        onViewOutput: noop,
+        onSetSelectedBookmark: noop,
+        onSetDragSource: noop,
+        onReorderBetween: noop,
+        onOpenEdit: noop,
+        onToggleFavorite: noop,
+        onDuplicateService: noop,
+        onOpenMoveToGroup: noop,
+        onMoveWithinGroup: noop,
+        onRequestDelete: noop,
+        onShowQr: noop,
+    };
+    try {
+        const { container: viewer } = render(<ServiceGroup {...props} editMode={false} canEdit={false} />);
+        assert.equal(viewer.querySelectorAll('.bookmark-card').length, 1);
+        assert.equal(viewer.textContent.includes('Invalid URL'), false);
+        assert.equal(viewer.textContent.includes('Broken'), false);
+        cleanup();
+
+        const { container: editor } = render(<ServiceGroup {...props} editMode canEdit />);
+        const cards = editor.querySelectorAll('.bookmark-card');
+        assert.equal(cards.length, 2);
+        assert.match(editor.textContent, /Invalid URL/);
+        // In edit mode every title is a non-link by design; the invalid entry must never become a link.
+        assert.equal(editor.querySelectorAll('a.bookmark-card-primary-link').length, 0);
+    } finally {
+        cleanup();
+    }
 });

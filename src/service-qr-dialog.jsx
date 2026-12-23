@@ -4,27 +4,26 @@ import { Button } from '@patternfly/react-core/dist/esm/components/Button/index.
 import { Modal, ModalBody, ModalFooter, ModalHeader } from '@patternfly/react-core/dist/esm/components/Modal/index.js';
 
 export function ServiceQrDialog({ target, onClose, onOpenService }) {
-    const [svg, setSvg] = useState('');
+    const [dataUrl, setDataUrl] = useState('');
     const [error, setError] = useState('');
 
     useEffect(() => {
         if (!target) {
-            setSvg('');
+            setDataUrl('');
             setError('');
             return;
         }
 
         let active = true;
-        setSvg('');
+        setDataUrl('');
         setError('');
-        QRCode.toString(target.url, {
-            type: 'svg',
+        QRCode.toDataURL(target.url, {
             errorCorrectionLevel: 'M',
             margin: 2,
             width: 280,
         }).then(value => {
             if (active)
-                setSvg(value);
+                setDataUrl(value);
         }).catch(qrError => {
             if (active)
                 setError(qrError.message || 'Could not generate QR code.');
@@ -40,7 +39,7 @@ export function ServiceQrDialog({ target, onClose, onOpenService }) {
                 {target && (
                     <div className="bookmark-qr-dialog">
                         <div className="bookmark-qr-label">{target.label}</div>
-                        {svg && <div className="bookmark-qr-image" dangerouslySetInnerHTML={{ __html: svg }} />}
+                        {dataUrl && <img className="bookmark-qr-image" src={dataUrl} alt={`QR code for ${target.name}`} />}
                         {error && <p>{error}</p>}
                         <code>{target.url}</code>
                     </div>
