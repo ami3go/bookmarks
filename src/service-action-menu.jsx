@@ -92,7 +92,7 @@ export function ServiceActionMenu({
                     Show QR code
                 </DropdownItem>
 
-                {launcher && (
+                {launcher && canEdit === true && (
                     <>
                         <Divider key="launcher-divider" />
                         <DropdownItem

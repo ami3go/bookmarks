@@ -55,7 +55,7 @@ if (!dom.window.matchMedia) {
 if (!dom.window.scrollTo)
     dom.window.scrollTo = () => {};
 
-const { cleanup, fireEvent, render, screen, within } = await import('@testing-library/react');
+const { cleanup, fireEvent, render, screen, waitFor, within } = await import('@testing-library/react');
 const { DashboardHeader } = await import('../src/dashboard-header.jsx');
 const { PageSettingsDialog } = await import('../src/page-settings-dialog.jsx');
 const { ApplicationLauncherFields, TerminalLauncherFields } = await import('../src/launcher-form-fields.jsx');
@@ -283,4 +283,48 @@ test('update notification prefers an installable APT candidate over GitHub relea
     assert.ok(await screen.findByRole('button', { name: 'Software Updates' }));
     assert.match(screen.getByRole('status').textContent, /0\.5\.1-1/);
     assert.equal(githubRequests, 0);
+});
+
+// Manager-authored test (hybrid workflow): launcher runtime actions follow the Applications manager and
+// are only offered to administrators.
+test('launcher Stop/Restart/View output actions are only offered to administrators', async () => {
+    const { ServiceActionMenu } = await import('../src/service-action-menu.jsx');
+    const noop = () => {};
+    const service = { id: 't1', type: 'gotty-launcher', name: 'Terminal', url: 'http://mini-pc.local:47200/cb-gotty-t/' };
+    const props = {
+        service,
+        selectedEndpoint: { label: 'Primary', url: service.url },
+        launcherState: 'running',
+        editMode: false,
+        saving: false,
+        canMoveUp: false,
+        canMoveDown: false,
+        onOpenService: noop,
+        onStopLauncher: noop,
+        onRestartLauncher: noop,
+        onViewOutput: noop,
+        onShowQr: noop,
+        onEdit: noop,
+        onToggleFavorite: noop,
+        onDuplicate: noop,
+        onMoveToGroup: noop,
+        onMoveWithinGroup: noop,
+        onDelete: noop,
+    };
+    const renderMenu = canEdit => render(<ServiceActionMenu {...props} canEdit={canEdit} />);
+    try {
+        renderMenu(false);
+        fireEvent.click(screen.getByRole('button', { name: 'Actions for Terminal' }));
+        await waitFor(() => assert.ok(screen.queryByText('Open in new tab')));
+        assert.equal(screen.queryByText('Stop'), null, 'non-admins must not see launcher runtime actions');
+        assert.equal(screen.queryByText('View output'), null);
+        cleanup();
+
+        renderMenu(true);
+        fireEvent.click(screen.getByRole('button', { name: 'Actions for Terminal' }));
+        await waitFor(() => assert.ok(screen.queryByText('Stop')));
+        assert.ok(screen.queryByText('View output'));
+    } finally {
+        cleanup();
+    }
 });

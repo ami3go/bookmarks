@@ -74,7 +74,6 @@ export function ServiceCard({
     return (
         <Card
             className={`bookmark-card${compactMode ? ' is-compact' : ''}${editMode ? ' is-editable' : ''}${isSelected ? ' is-selected' : ''}${isDragging ? ' is-dragging' : ''}${accent !== 'none' ? ` bookmark-accent-${accent}` : ''}`}
-            key={service.id || `${service.sourceIndex}-${service.resolvedUrl}`}
             draggable={!isFavorites && editMode && canEdit === true && !saving}
             {...cardInteractionProps}
             onDragStart={event => {
