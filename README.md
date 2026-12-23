@@ -226,7 +226,12 @@ CI also validates recursive rebuilds, watch-mode static refresh, production sour
 
 ## Update notifications
 
-The built-in package update notice is for installations managed by an APT repository that provides `cockpit-bookmarks`. A locally installed standalone GitHub `.deb` has no newer repository candidate, so the plugin does not claim that an update is available. For standalone `.deb` installations, check GitHub releases when you want to upgrade.
+Cockpit Bookmarks checks for updates when the page loads and fails silently when a check is unavailable.
+
+- **APT-managed installations:** the notice uses `apt-cache policy cockpit-bookmarks` and appears only when the configured APT repository offers a newer installable candidate. Its action opens Cockpit's **Software Updates**.
+- **Standalone `.deb` and prebuilt tarball installations:** there is no APT candidate to compare, so the plugin reads the latest published GitHub release through Cockpit's host-side HTTP bridge. When that release is newer than the running version, the notice links to its GitHub release page.
+
+The GitHub check is a single request made by the host to `api.github.com`, not a browser request. It sends no bookmark or configuration data and is skipped when an APT update is already available. Offline, firewalled, rate-limited, or older Cockpit hosts simply show no release notice. Checks run on page load; the plugin does not poll in the background, so reload the page to check again.
 
 ## Manual configuration
 
@@ -294,7 +299,9 @@ cockpit-bookmarks/
 │   ├── terminal-launcher-manager.jsx
 │   ├── terminal-inspect.js
 │   ├── discovery.js
-│   └── terminal-service-discovery.jsx
+│   ├── terminal-service-discovery.jsx
+│   ├── update-check.js
+│   └── update-notification.jsx
 ├── tests/
 ├── tests-ui/
 ├── examples/

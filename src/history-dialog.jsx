@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Alert } from '@patternfly/react-core/dist/esm/components/Alert/index.js';
 import { Button } from '@patternfly/react-core/dist/esm/components/Button/index.js';
 import { Modal, ModalBody, ModalFooter, ModalHeader } from '@patternfly/react-core/dist/esm/components/Modal/index.js';
@@ -17,7 +17,7 @@ function formatBytes(value) {
 
 export function HistoryDialog({ isOpen, onClose, error, config, onRestore, editMode, saving }) {
     const history = Array.isArray(config?.history) ? config.history : [];
-    const size = config ? configurationSizeBytes(config) : 0;
+    const size = useMemo(() => (config ? configurationSizeBytes(config) : 0), [config]);
     const percentage = MAX_CONFIG_SIZE > 0 ? Math.min(100, Math.round((size / MAX_CONFIG_SIZE) * 100)) : 0;
 
     return (

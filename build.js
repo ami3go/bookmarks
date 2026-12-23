@@ -2,6 +2,7 @@
 
 import { watch as watchFiles } from 'node:fs';
 import fs from 'node:fs/promises';
+import path from 'node:path';
 import process from 'node:process';
 
 const esbuildModule = await import('esbuild');
@@ -28,13 +29,56 @@ const html = `<!doctype html>
 </html>
 `;
 
-await fs.rm('dist', { recursive: true, force: true });
-await fs.mkdir('dist', { recursive: true });
+// A previous build may have run as a different user (for example inside a container), leaving dist/
+// owned by someone else. Deleting it then fails with EACCES, which used to surface as a raw stack
+// trace. Report the ownership clash with the exact remedy instead.
+function describeOwner(stat) {
+    return stat ? `uid ${stat.uid}, gid ${stat.gid}` : 'an unknown owner';
+}
+
+async function removeDist() {
+    try {
+        await fs.rm('dist', { recursive: true, force: true });
+        return true;
+    } catch (error) {
+        if (error.code !== 'EACCES' && error.code !== 'EPERM')
+            throw error;
+        const stat = await fs.stat('dist').catch(() => null);
+        const current = typeof process.getuid === 'function' ? `uid ${process.getuid()}` : 'the current user';
+        console.error(
+            `Cannot replace dist/: it is owned by ${describeOwner(stat)} but this build runs as ${current}.\n` +
+            'This usually means an earlier build ran as another user (for example inside a container).\n' +
+            'Fix the ownership and rebuild:\n' +
+            `  sudo chown -R "$(id -u):$(id -g)" ${path.resolve('dist')}\n` +
+            'or remove it as that user, then run make again.'
+        );
+        return false;
+    }
+}
+
+// One-shot builds go into a fresh sibling directory that is swapped into place, so a failed build
+// never leaves a half-written dist/ and stale hashed assets cannot accumulate. Watch mode rebuilds in
+// place instead and needs no staging directory.
+const stagingDir = watch ? null : await fs.mkdtemp(path.join(process.cwd(), '.dist-build-'));
+
+async function discardStaging() {
+    if (stagingDir)
+        await fs.rm(stagingDir, { recursive: true, force: true }).catch(() => undefined);
+}
+
+async function publishStagedBuild() {
+    if (!await removeDist()) {
+        await discardStaging();
+        return false;
+    }
+    await fs.rename(stagingDir, 'dist');
+    return true;
+}
 
 const buildContext = await esbuild.context({
     entryPoints: ['src/index.jsx'],
     bundle: true,
-    outdir: 'dist',
+    outdir: watch ? 'dist' : stagingDir,
     target: ['es2020'],
     minify: production,
     sourcemap: production ? false : 'linked',
@@ -52,15 +96,35 @@ const buildContext = await esbuild.context({
     },
 });
 
-async function writeStaticFiles() {
+async function writeStaticFiles(directory = 'dist') {
     await Promise.all([
-        fs.writeFile('dist/index.html', html),
-        fs.copyFile('src/manifest.json', 'dist/manifest.json'),
+        fs.writeFile(path.join(directory, 'index.html'), html),
+        fs.copyFile('src/manifest.json', path.join(directory, 'manifest.json')),
     ]);
 }
 
-await buildContext.rebuild();
-await writeStaticFiles();
+if (watch) {
+    // Watch mode rebuilds in place, so dist/ must be writable up front.
+    if (!await removeDist()) {
+        await buildContext.dispose();
+        process.exit(1);
+    }
+    await fs.mkdir('dist', { recursive: true });
+    await buildContext.rebuild();
+    await writeStaticFiles();
+} else {
+    try {
+        await buildContext.rebuild();
+        await writeStaticFiles(stagingDir);
+    } catch (error) {
+        await discardStaging();
+        throw error;
+    } finally {
+        await buildContext.dispose();
+    }
+    if (!await publishStagedBuild())
+        process.exit(1);
+}
 
 if (watch) {
     await buildContext.watch();
@@ -85,7 +149,5 @@ if (watch) {
 
     staticWatcher.close();
     await staticWrite.catch(() => undefined);
-    await buildContext.dispose();
-} else {
     await buildContext.dispose();
 }

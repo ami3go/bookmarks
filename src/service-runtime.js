@@ -18,10 +18,12 @@ import {
     startTerminalLauncher,
     stopTerminalLauncher,
 } from './terminal-launcher.js';
+import { DOCKER_LAUNCHER_TYPE, dockerContainerName, startDockerLauncher, stopDockerLauncher, readDockerLogs } from './docker-launcher.js';
 
 export const SERVICE_KIND_BOOKMARK = 'bookmark';
 export const SERVICE_KIND_TERMINAL = 'terminal';
 export const SERVICE_KIND_APPLICATION = 'application';
+export const SERVICE_KIND_DOCKER = 'docker';
 export const LAUNCHER_STATE_CHANGED_EVENT = 'cockpit-bookmarks:launcher-state-changed';
 
 export function serviceKind(service) {
@@ -29,6 +31,8 @@ export function serviceKind(service) {
         return SERVICE_KIND_TERMINAL;
     if (service?.type === APPLICATION_LAUNCHER_TYPE)
         return SERVICE_KIND_APPLICATION;
+    if (service?.type === DOCKER_LAUNCHER_TYPE)
+        return SERVICE_KIND_DOCKER;
     return SERVICE_KIND_BOOKMARK;
 }
 
@@ -164,6 +168,8 @@ export async function stopService(service, cockpit = window.cockpit) {
             await stopAgentOfEmpires(cockpit, service);
         else
             await stopApplicationLauncher(cockpit, service);
+    } else if (kind === SERVICE_KIND_DOCKER) {
+        await stopDockerLauncher(cockpit, service);
     } else {
         return undefined;
     }
@@ -183,12 +189,18 @@ export async function restartService(service, {
         ? await startTerminalLauncher(cockpit, service, hostname)
         : isAgentOfEmpiresService(service)
             ? await startAgentOfEmpires(cockpit, service, hostname)
-            : await startApplicationLauncher(cockpit, service, hostname);
+            : kind === SERVICE_KIND_DOCKER
+                ? await startDockerLauncher(cockpit, service, hostname)
+                : await startApplicationLauncher(cockpit, service, hostname);
     emitLauncherStateChanged(service);
     return result;
 }
 
 export async function readServiceOutput(service, cockpit = window.cockpit, maxBytes = 65536) {
+    const kind = serviceKind(service);
+    if (kind === SERVICE_KIND_DOCKER)
+        return readDockerLogs(cockpit, service, maxBytes);
+
     const unit = serviceUnitName(service);
     if (!unit)
         return '';
@@ -221,6 +233,19 @@ export function parseLauncherStates(output) {
     return states;
 }
 
+export function parseDockerStates(output) {
+    const states = new Map();
+    for (const line of String(output || '').split(/\r?\n/)) {
+        const trimmed = line.trim();
+        if (!trimmed)
+            continue;
+        const [name, state] = trimmed.split('\t');
+        if (name && state)
+            states.set(name, ['running', 'paused', 'restarting'].includes(state) ? 'running' : 'stopped');
+    }
+    return states;
+}
+
 export async function launcherStates(services, cockpit = window.cockpit) {
     const launchers = (services || []).filter(isLauncherService);
     const result = new Map(launchers.map(service => [service.id, 'stopped']));
@@ -228,7 +253,7 @@ export async function launcherStates(services, cockpit = window.cockpit) {
         return result;
 
     const nativeAoE = launchers.filter(isAgentOfEmpiresService);
-    const systemdLaunchers = launchers.filter(service => !isAgentOfEmpiresService(service));
+    const systemdLaunchers = launchers.filter(service => !isAgentOfEmpiresService(service) && serviceKind(service) !== SERVICE_KIND_DOCKER);
     const units = systemdLaunchers.map(serviceUnitName).filter(Boolean);
 
     if (units.length) {
@@ -248,8 +273,32 @@ export async function launcherStates(services, cockpit = window.cockpit) {
     }
 
     await Promise.all(nativeAoE.map(async service => {
-        if (await agentOfEmpiresRunning(cockpit, service))
-            result.set(service.id, 'running');
+        try {
+            if (await agentOfEmpiresRunning(cockpit, service))
+                result.set(service.id, 'running');
+        } catch (_) {
+            // Ignore errors from individual AoE service probes
+        }
     }));
+
+    // Handle Docker launchers
+    const dockerLaunchers = launchers.filter(service => serviceKind(service) === SERVICE_KIND_DOCKER);
+    if (dockerLaunchers.length) {
+        try {
+            const output = await cockpit.spawn([
+                'docker', 'ps', '-a', '--format', '{{.Names}}\t{{.State}}'
+            ], { err: 'ignore' });
+            const byName = parseDockerStates(output);
+            for (const service of dockerLaunchers) {
+                const containerName = dockerContainerName(service);
+                const state = byName.get(containerName);
+                if (state)
+                    result.set(service.id, state);
+            }
+        } catch (_) {
+            // Docker errors leave them stopped
+        }
+    }
+
     return result;
 }

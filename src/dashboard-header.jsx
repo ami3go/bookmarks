@@ -26,6 +26,7 @@ export function DashboardHeader({
     onAddBookmark,
     onAddApp,
     onToggleEditMode,
+    addDisabled = false,
 }) {
     const headerTextVisible = config.showHeader || (editMode && !previewSettings);
     const titleVisible = config.showTitle;
@@ -61,8 +62,8 @@ export function DashboardHeader({
                 <div className="bookmarks-group-filter">
                     <SelectControl value={groupFilter} ariaLabel="Filter by group" onChange={setGroupFilter} options={groupOptions} />
                 </div>
-                <Button variant="primary" onClick={onAddBookmark} isDisabled={canEdit !== true}>Add bookmark</Button>
-                <Button variant="secondary" onClick={onAddApp} isDisabled={canEdit !== true}>Add app</Button>
+                <Button variant="primary" onClick={onAddBookmark} isDisabled={canEdit !== true || addDisabled}>Add bookmark</Button>
+                <Button variant="secondary" onClick={onAddApp} isDisabled={canEdit !== true || addDisabled}>Add app</Button>
                 <Button
                     variant={editMode ? 'secondary' : 'plain'}
                     className="bookmark-edit-mode-toggle"
