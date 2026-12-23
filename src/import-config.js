@@ -1,5 +1,4 @@
 import {
-    HISTORY_LIMIT,
     editableBookmark,
     normalizeConfig,
     normalizeGroupOrder,
@@ -137,7 +136,7 @@ export function normalizeImportedConfiguration(value, hostname) {
         schemaVersion: CURRENT_CONFIG_SCHEMA_VERSION,
         groupOrder: normalizeGroupOrder(services, config.groupOrder),
         services,
-        history: Array.isArray(config.history) ? config.history.slice(-HISTORY_LIMIT) : [],
+        history: [],
     };
     const launchers = services.map(launcherImportSummary).filter(Boolean);
     Object.defineProperty(normalized, 'importInfo', {
