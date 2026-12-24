@@ -5,6 +5,7 @@ import { Modal, ModalBody, ModalFooter, ModalHeader } from '@patternfly/react-co
 
 import { useAdminPermission } from './app-providers.jsx';
 import { normalizeApplicationLauncher } from './application-launcher.js';
+import { findBookmarkIndex } from './bookmarks.js';
 import { modifyConfiguration, readConfiguration } from './cockpit-config.js';
 import { LauncherEditorDialog } from './launcher-editor-dialog.jsx';
 import { LauncherOutputDialog } from './launcher-output-dialog.jsx';
@@ -126,10 +127,15 @@ export function TerminalLauncherManager({ visible = true, onOpenChange }) {
                     return;
             }
 
-            await modifyConfiguration(current => ({
-                ...current,
-                services: current.services.filter(item => item.id !== service.id),
-            }), `Deleted ${service.name || 'launcher'}`);
+            await modifyConfiguration(current => {
+                const index = findBookmarkIndex(current.services, { service });
+                if (index === -1)
+                    throw new Error('This launcher changed or was removed. Reload and try again.');
+                return {
+                    ...current,
+                    services: current.services.filter((_, serviceIndex) => serviceIndex !== index),
+                };
+            }, `Deleted ${service.name || 'launcher'}`);
             await refresh();
             setNotice(deleteAnyway ? 'Launcher bookmark deleted; the process may still be running.' : 'Launcher deleted.');
         } catch (error) {

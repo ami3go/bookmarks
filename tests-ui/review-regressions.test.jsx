@@ -382,16 +382,27 @@ test('a configuration read failure shows an explicit error state instead of the 
 const reviewView = { hostname: 'mini-pc.local', query: '', setQuery() {}, groupFilter: 'all', setGroupFilter() {}, groups: [], setDragSource() {} };
 const reviewPageSettings = { open: false, draft: {}, error: '', close() {}, commit() {}, openFor() {}, setOpen() {}, setDraft() {}, setError() {} };
 
+// Behaves like cockpit.file(): read() is both a Deferred (content, tag) and a promise of the content.
 function fakeConfigFile(initial) {
     const file = { stored: initial, writes: 0 };
     window.cockpit = {
         message: error => error?.message || String(error),
+        permission: () => ({ allowed: true, addEventListener() {}, removeEventListener() {}, close() {} }),
         file: () => ({
-            read: async () => [file.stored, `tag-${file.writes}`],
+            read: () => {
+                const content = file.stored;
+                const tag = `tag-${file.writes}`;
+                return {
+                    done(callback) { callback(content, tag); return this; },
+                    fail() { return this; },
+                    then: (resolve, reject) => Promise.resolve(content).then(resolve, reject),
+                };
+            },
             replace: async value => {
                 file.stored = value;
                 file.writes += 1;
             },
+            watch: () => ({ remove() {} }),
             close() {},
         }),
     };
@@ -489,4 +500,38 @@ test('"Delete anyway" deletes a launcher whose stop failed without retrying the 
     await waitFor(() => assert.equal(file.writes, 1));
     assert.equal(stopAttempts, 1, 'Delete anyway must not retry the stop');
     assert.deepEqual(file.stored.services.map(service => service.id), ['other']);
+});
+
+const { AppProviders } = await import('../src/app-providers.jsx');
+const { TerminalLauncherManager } = await import('../src/terminal-launcher-manager.jsx');
+
+async function withConfirm(answer, callback) {
+    const originalConfirm = window.confirm;
+    window.confirm = () => answer;
+    try {
+        return await callback();
+    } finally {
+        window.confirm = originalConfirm;
+    }
+}
+
+test('the Applications manager deletes only the chosen launcher, even without an id (#101)', async () => {
+    const file = fakeConfigFile({
+        ...BASE_CONFIG,
+        services: [
+            idLessLauncher,
+            { name: 'Legacy bookmark', url: 'http://legacy.test' },
+            { id: 'kept', name: 'Kept', url: 'http://kept.test' },
+        ],
+    });
+    window.cockpit.spawn = async () => '';
+
+    await withConfirm(true, async () => {
+        render(<AppProviders><TerminalLauncherManager /></AppProviders>);
+        await waitFor(() => assert.equal(screen.getByRole('button', { name: 'Applications' }).disabled, false));
+        fireEvent.click(screen.getByRole('button', { name: 'Applications' }));
+        fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+        await waitFor(() => assert.equal(file.writes, 1));
+    });
+    assert.deepEqual(file.stored.services.map(service => service.name), ['Legacy bookmark', 'Kept']);
 });
