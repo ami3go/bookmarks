@@ -358,18 +358,34 @@ async function waitForDockerState(cockpit, containerName, timeoutSeconds, sleepF
     return state;
 }
 
+// The last `maxBytes` bytes of UTF-8 text, starting at a character boundary.
+function lastBytes(text, maxBytes) {
+    const value = String(text || '');
+    const bytes = new TextEncoder().encode(value);
+    if (bytes.length <= maxBytes)
+        return value;
+    let start = bytes.length - maxBytes;
+    while (start < bytes.length && (bytes[start] & 0xc0) === 0x80)
+        start += 1;
+    return new TextDecoder().decode(bytes.subarray(start));
+}
+
 // The last `lines` log lines, capped at `maxBytes` like systemd launcher
-// output, so a chatty container cannot flood the output dialog.
+// output, so a chatty container cannot flood the output dialog. `tail -c`
+// keeps the transfer small, but not every tail honours it on a pipe (the
+// Ubuntu 26.04 runner's returned more), so the cap is enforced here too.
 export async function readDockerLogs(cockpit, service, lines = 200, maxBytes = 65536) {
     const containerName = dockerContainerName(service);
     if (!cockpit?.spawn || !containerName)
         return '';
+    const limit = Math.max(1, maxBytes);
     try {
-        return await cockpit.spawn([
+        const output = await cockpit.spawn([
             'bash', '--noprofile', '--norc', '-c',
             'set -o pipefail; docker logs --tail "$1" "$2" 2>&1 | tail -c "$3"',
-            '_', String(Math.max(1, lines)), containerName, String(Math.max(1, maxBytes)),
+            '_', String(Math.max(1, lines)), containerName, String(limit),
         ], { err: 'out' });
+        return lastBytes(output, limit);
     } catch (_) {
         return '';
     }

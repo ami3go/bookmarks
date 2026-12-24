@@ -16,6 +16,7 @@ const browserGlobals = {
     Node: 'readonly',
     ResizeObserver: 'readonly',
     SVGElement: 'readonly',
+    TextDecoder: 'readonly',
     TextEncoder: 'readonly',
     URL: 'readonly',
     cancelAnimationFrame: 'readonly',
