@@ -445,7 +445,7 @@ test('importing a configuration replaces the services and keeps the previous sta
     })));
     assert.deepEqual(probe.current.importCandidate.services.map(service => service.name), ['New']);
 
-    act(() => probe.current.confirmImport());
+    await act(() => probe.current.confirmImport());
     await waitFor(() => assert.equal(file.writes, 1));
     assert.equal(file.stored.title, 'Imported');
     assert.deepEqual(file.stored.services.map(service => service.name), ['New']);
@@ -605,4 +605,54 @@ test('saving an Agent of Empires launcher stops the running aoe daemon (#106)', 
     assert.equal(file.writes, 1);
     assert.ok(commands.some(command => /(^|\/)aoe serve --stop$/.test(command)), commands.join('\n'));
     assert.equal(commands.some(command => command.startsWith('systemctl --user stop')), false);
+});
+
+const { launcherUnitName } = await import('../src/terminal-launcher.js');
+
+test('restoring a snapshot stops launchers it removes or redefines, but not cosmetic changes (#107)', async () => {
+    const terminal = port => ({ ...idLessLauncher.gottyLauncher, port });
+    const removed = { ...idLessLauncher, id: 'removed', name: 'Removed terminal', gottyLauncher: terminal(47200) };
+    const redefined = { ...idLessLauncher, id: 'redefined', name: 'Redefined terminal', gottyLauncher: terminal(47201) };
+    const renamed = { ...idLessLauncher, id: 'renamed', name: 'Renamed terminal', gottyLauncher: terminal(47202) };
+    const config = { ...BASE_CONFIG, services: [removed, redefined, renamed] };
+    const file = fakeConfigFile(config);
+    const stopped = [];
+    window.cockpit.spawn = async args => {
+        if (args[0] === 'systemctl' && args.includes('stop'))
+            stopped.push(args.at(-1));
+        return '';
+    };
+    const entry = {
+        id: 'snapshot',
+        config: {
+            ...config,
+            services: [{ ...redefined, gottyLauncher: terminal(47203) }, { ...renamed, name: 'Old name' }],
+        },
+    };
+    const probe = renderManagement(config);
+
+    act(() => probe.current.setEditMode(true));
+    await act(() => probe.current.restoreHistory(entry));
+    await waitFor(() => assert.equal(file.writes, 1));
+    assert.deepEqual(stopped, [launcherUnitName('removed'), launcherUnitName('redefined')]);
+    assert.deepEqual(file.stored.services.map(service => service.name), ['Redefined terminal', 'Old name']);
+    await waitFor(() => assert.equal(screen.getByTestId('review-notice').textContent, 'Configuration restored.'));
+});
+
+test('an import reports a removed launcher that could not be stopped (#107)', async () => {
+    const file = fakeConfigFile({ ...BASE_CONFIG, services: [{ ...idLessLauncher, id: 'term', name: 'Writable shell' }] });
+    window.cockpit.spawn = async () => { throw new Error('Failed to connect to bus'); };
+    const probe = renderManagement(file.stored);
+
+    act(() => probe.current.setEditMode(true));
+    await act(() => probe.current.handleImportFile(importFile({
+        ...BASE_CONFIG,
+        services: [{ id: 'new', name: 'New', url: 'http://new.test' }],
+    })));
+    await act(() => probe.current.confirmImport());
+    await waitFor(() => assert.equal(file.writes, 1));
+    await waitFor(() => assert.equal(
+        screen.getByTestId('review-notice').textContent,
+        'Imported 1 bookmarks. Could not stop Writable shell (Failed to connect to bus). It may still be running.'
+    ));
 });

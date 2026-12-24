@@ -37,6 +37,29 @@ function launcherEditorType(service) {
     return null;
 }
 
+function launcherSettings(service) {
+    return JSON.stringify([
+        service.type,
+        service.integration,
+        service.gottyLauncher,
+        service.applicationLauncher,
+        service.dockerLauncher,
+    ]);
+}
+
+// Launchers that a replacement configuration removes or redefines. Their
+// processes must be stopped first: otherwise they keep running with old
+// settings, or with no card left to stop them. Cosmetic edits do not count.
+function launchersToStop(currentServices, nextServices) {
+    const next = new Map(
+        (nextServices || [])
+            .filter(service => isLauncherService(service) && service.id)
+            .map(service => [service.id, launcherSettings(service)])
+    );
+    return (currentServices || []).filter(service =>
+        isLauncherService(service) && service.id && next.get(service.id) !== launcherSettings(service));
+}
+
 function cockpitMessage(error) {
     try {
         return window.cockpit?.message ? window.cockpit.message(error) : String(error?.message || error || 'Unknown error');
@@ -477,10 +500,31 @@ export function useBookmarkManagement({ config, configError, configMissing, canE
         }
     };
 
-    const confirmImport = () => {
+    // Returns a warning for launchers that could not be stopped, or ''.
+    const stopReplacedLaunchers = async nextServices => {
+        const services = launchersToStop(config.services, nextServices);
+        if (!services.length)
+            return '';
+
+        setSaving(true);
+        const failures = [];
+        for (const service of services) {
+            try {
+                await stopService(service);
+            } catch (error) {
+                failures.push(`${service.name || 'Launcher'} (${cockpitMessage(error)})`);
+            }
+        }
+        return failures.length
+            ? `Could not stop ${failures.join(', ')}. ${failures.length === 1 ? 'It' : 'They'} may still be running.`
+            : '';
+    };
+
+    const confirmImport = async () => {
         if (!importCandidate || !editMode)
             return;
 
+        const stopWarning = await stopReplacedLaunchers(importCandidate.services);
         modifyConfig(current => ({
             ...importCandidate,
             history: current.history,
@@ -489,6 +533,8 @@ export function useBookmarkManagement({ config, configError, configMissing, canE
             setQuery('');
             setGroupFilter('all');
             setSelectedBookmark(null);
+            if (stopWarning)
+                setNotice({ variant: 'warning', text: `Imported ${importCandidate.services.length} bookmarks. ${stopWarning}` });
         }, 'Imported configuration', 'import');
     };
 
@@ -497,12 +543,16 @@ export function useBookmarkManagement({ config, configError, configMissing, canE
         setHistoryOpen(true);
     };
 
-    const restoreHistory = entry => {
+    const restoreHistory = async entry => {
         if (!editMode)
             return;
+
+        const stopWarning = await stopReplacedLaunchers(entry?.config?.services);
         modifyConfig(current => restoreHistoryEntry(current, entry), 'Configuration restored.', () => {
             setHistoryOpen(false);
             setSelectedBookmark(null);
+            if (stopWarning)
+                setNotice({ variant: 'warning', text: `Configuration restored. ${stopWarning}` });
         }, 'Restored history snapshot', 'history');
     };
 
