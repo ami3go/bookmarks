@@ -56,7 +56,13 @@ export function TerminalLauncherManager({ visible = true, onOpenChange }) {
             setOpen(false);
     }, [allowed]);
 
-    useEffect(() => onOpenChange?.(open), [open, onOpenChange]);
+    // Also report "closed" on unmount: the manager disappears with the edit
+    // toolbar, and a stale "open" would keep the dashboard shortcuts and the
+    // edit-mode timeout disabled.
+    useEffect(() => {
+        onOpenChange?.(open);
+        return () => onOpenChange?.(false);
+    }, [open, onOpenChange]);
 
     const refresh = async () => {
         const config = await readConfiguration();

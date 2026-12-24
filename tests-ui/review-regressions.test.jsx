@@ -711,3 +711,36 @@ test('saved page settings stay on screen until the file watch catches up (#111)'
     assert.equal(screen.getByRole('heading', { level: 1 }).textContent, 'Renamed dashboard');
     assert.equal(file.stored.title, 'Renamed dashboard');
 });
+
+const { EditToolbar } = await import('../src/edit-toolbar.jsx');
+
+test('leaving edit mode with Applications or Discovery open reports them closed (#112)', async () => {
+    fakeConfigFile({ ...BASE_CONFIG });
+    window.cockpit.spawn = async () => '';
+    const reported = { applications: [], discovery: [] };
+    const toolbar = visible => (
+        <AppProviders>
+            <EditToolbar
+                visible={visible}
+                historyCount={0}
+                fileInputRef={{ current: null }}
+                onOpenSettings={() => {}}
+                onExport={() => {}}
+                onOpenHistory={() => {}}
+                onTerminalManagerOpenChange={open => reported.applications.push(open)}
+                onDiscoveryOpenChange={open => reported.discovery.push(open)}
+            />
+        </AppProviders>
+    );
+
+    const { rerender } = render(toolbar(true));
+    await waitFor(() => assert.equal(screen.getByRole('button', { name: 'Applications' }).disabled, false));
+    fireEvent.click(screen.getByRole('button', { name: 'Applications' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Discover services' }));
+    await waitFor(() => assert.equal(reported.applications.at(-1), true));
+    await waitFor(() => assert.equal(reported.discovery.at(-1), true));
+
+    rerender(toolbar(false));
+    assert.equal(reported.applications.at(-1), false);
+    assert.equal(reported.discovery.at(-1), false);
+});
