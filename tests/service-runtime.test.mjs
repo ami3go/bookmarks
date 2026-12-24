@@ -5,6 +5,7 @@ import {
     launcherStates,
     openService,
     parseLauncherStates,
+    stopAndRemoveService,
 } from '../src/service-runtime.js';
 
 function pendingTab() {
@@ -217,4 +218,24 @@ test('launcherStates returns stopped states when aoe executable lookup fails', a
     // Should return stopped for both services even though one is AoE and one is terminal
     assert.equal(states.get('aoe-test'), 'stopped');
     assert.equal(states.get('terminal-test'), 'stopped');
+});
+
+test('deleting a Docker launcher stops and removes its container; other launchers are only stopped', async () => {
+    const commands = [];
+    const cockpit = {
+        spawn: async args => {
+            commands.push(args.join(' '));
+            if (args[0] === 'docker' && args[1] === 'inspect')
+                return 'running\n';
+            return '';
+        },
+    };
+
+    await stopAndRemoveService({ id: 'web', type: 'docker-launcher', name: 'Web', dockerLauncher: { image: 'nginx:latest', containerName: 'web-1' } }, cockpit);
+    assert.ok(commands.includes('docker stop web-1'), commands.join('\n'));
+    assert.ok(commands.includes('docker rm -f web-1'), commands.join('\n'));
+
+    commands.length = 0;
+    await stopAndRemoveService({ id: 'term', type: 'gotty-launcher', name: 'Terminal' }, cockpit);
+    assert.deepEqual(commands, ['systemctl --user stop cockpit-bookmarks-gotty-term.service']);
 });

@@ -14,6 +14,7 @@ import {
     launcherStates,
     readServiceOutput,
     serviceKind,
+    stopAndRemoveService,
     stopService,
 } from './service-runtime.js';
 import { normalizeTerminalLauncher, terminalProviderLabel } from './terminal-launcher.js';
@@ -126,7 +127,7 @@ export function TerminalLauncherManager({ visible = true, onOpenChange }) {
         let deleteAnyway = false;
         try {
             try {
-                await stopService(service);
+                await stopAndRemoveService(service);
             } catch (error) {
                 deleteAnyway = window.confirm(`Could not stop ${service.name || 'launcher'}: ${messageFor(error)}\n\nDelete the bookmark anyway? The process may remain running.`);
                 if (!deleteAnyway)

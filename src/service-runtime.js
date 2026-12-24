@@ -18,7 +18,7 @@ import {
     startTerminalLauncher,
     stopTerminalLauncher,
 } from './terminal-launcher.js';
-import { DOCKER_LAUNCHER_TYPE, dockerContainerName, startDockerLauncher, stopDockerLauncher, readDockerLogs } from './docker-launcher.js';
+import { DOCKER_LAUNCHER_TYPE, dockerContainerName, removeDockerLauncher, startDockerLauncher, stopDockerLauncher, readDockerLogs } from './docker-launcher.js';
 
 export const SERVICE_KIND_BOOKMARK = 'bookmark';
 export const SERVICE_KIND_TERMINAL = 'terminal';
@@ -200,6 +200,15 @@ export async function stopService(service, cockpit = window.cockpit) {
     }
     emitLauncherStateChanged(service);
     return undefined;
+}
+
+// For a launcher that is being deleted: stop it, then remove what it leaves
+// behind. A Docker container would otherwise stay in `docker ps -a` with its
+// volumes, environment and port bindings.
+export async function stopAndRemoveService(service, cockpit = window.cockpit) {
+    await stopService(service, cockpit);
+    if (serviceKind(service) === SERVICE_KIND_DOCKER)
+        await removeDockerLauncher(cockpit, service);
 }
 
 export async function restartService(service, {

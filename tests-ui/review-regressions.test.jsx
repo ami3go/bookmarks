@@ -744,3 +744,52 @@ test('leaving edit mode with Applications or Discovery open reports them closed 
     assert.equal(reported.applications.at(-1), false);
     assert.equal(reported.discovery.at(-1), false);
 });
+
+const dockerLauncher = {
+    id: 'web',
+    type: 'docker-launcher',
+    name: 'Web container',
+    url: 'http://{host}:47300/',
+    dockerLauncher: { containerName: 'web-1', image: 'nginx:latest', ports: [{ host: 47300, container: 80, protocol: 'tcp' }] },
+};
+
+function recordDockerCommands() {
+    const commands = [];
+    window.cockpit.spawn = async args => {
+        commands.push(args.join(' '));
+        if (args[0] === 'docker' && args[1] === 'inspect')
+            return 'running\n';
+        return '';
+    };
+    return commands;
+}
+
+test('deleting a Docker launcher from its card removes the container (#113)', async () => {
+    const file = fakeConfigFile({ ...BASE_CONFIG, services: [dockerLauncher] });
+    const commands = recordDockerCommands();
+    const probe = { current: null };
+    render(<DeleteProbe config={file.stored} onRender={management => { probe.current = management; }} />);
+
+    act(() => probe.current.setEditMode(true));
+    act(() => probe.current.requestDelete({ ...dockerLauncher, sourceIndex: 0 }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await waitFor(() => assert.equal(file.writes, 1));
+    assert.ok(commands.includes('docker stop web-1'), commands.join('\n'));
+    assert.ok(commands.includes('docker rm -f web-1'), commands.join('\n'));
+    assert.deepEqual(file.stored.services, []);
+});
+
+test('deleting a Docker launcher in the Applications manager removes the container (#113)', async () => {
+    const file = fakeConfigFile({ ...BASE_CONFIG, services: [dockerLauncher] });
+    const commands = recordDockerCommands();
+
+    await withConfirm(true, async () => {
+        render(<AppProviders><TerminalLauncherManager /></AppProviders>);
+        await waitFor(() => assert.equal(screen.getByRole('button', { name: 'Applications' }).disabled, false));
+        fireEvent.click(screen.getByRole('button', { name: 'Applications' }));
+        fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+        await waitFor(() => assert.equal(file.writes, 1));
+    });
+    assert.ok(commands.includes('docker rm -f web-1'), commands.join('\n'));
+    assert.deepEqual(file.stored.services, []);
+});

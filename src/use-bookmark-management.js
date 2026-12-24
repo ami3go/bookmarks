@@ -25,7 +25,7 @@ import { runtimeFreeService, serviceSelectionKey } from './bookmark-ui.js';
 import { modifyConfiguration } from './cockpit-config.js';
 import { normalizeImportedConfiguration } from './import-config.js';
 import { applyPageSettings } from './page-settings.js';
-import { isLauncherService, openService as openConfiguredService, stopService } from './service-runtime.js';
+import { isLauncherService, openService as openConfiguredService, stopAndRemoveService, stopService } from './service-runtime.js';
 import { TERMINAL_LAUNCHER_TYPE } from './terminal-launcher.js';
 import { useDashboardKeyboard, useEditModeTimeout } from './use-dashboard-shortcuts.js';
 
@@ -292,7 +292,7 @@ export function useBookmarkManagement({ config, configError, configMissing, canE
         try {
             if (isLauncherService(deleteTarget.service) && !force) {
                 try {
-                    await stopService(deleteTarget.service);
+                    await stopAndRemoveService(deleteTarget.service);
                 } catch (stopError) {
                     const text = `Could not stop ${deleteTarget.service.name || 'launcher'} before deleting it: ${cockpitMessage(stopError)}. You can retry, or explicitly choose Delete anyway.`;
                     setNotice({ variant: 'danger', text });
