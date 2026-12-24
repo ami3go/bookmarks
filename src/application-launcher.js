@@ -206,13 +206,15 @@ export function buildApplicationSystemdRunArguments(service, hostname = '', outp
     });
 }
 
-async function currentRunOutput(cockpit, service) {
+// Units created by older releases wrote to the journal, so retain a
+// compatibility fallback while such processes are still running. Never use it
+// for a run that was just started: its run log is merely still empty, and the
+// journal holds earlier runs' output, including their URLs.
+async function currentRunOutput(cockpit, service, journalFallback) {
     const unit = applicationUnitName(service.id);
     const output = await readLauncherUrlOutput(cockpit, unit);
-    if (String(output || '').trim())
+    if (String(output || '').trim() || !journalFallback)
         return output;
-    // Units created by older releases wrote to the journal, so retain a
-    // compatibility fallback while existing processes are still running.
     return readUserUnitJournal(cockpit, unit, 120);
 }
 
@@ -262,13 +264,13 @@ async function urlCommandOutput(cockpit, launcher, hostname) {
     }
 }
 
-export async function waitForApplicationUrl(cockpit, service, hostname = '') {
+export async function waitForApplicationUrl(cockpit, service, hostname = '', { journalFallback = true } = {}) {
     const launcher = normalizeApplicationLauncher(service?.applicationLauncher);
     const attempts = Math.max(1, Math.ceil(launcher.startupTimeoutSeconds * 2));
     const unit = applicationUnitName(service.id);
     for (let attempt = 0; attempt < attempts; attempt += 1) {
         const commandOutput = await urlCommandOutput(cockpit, launcher, hostname);
-        const logOutput = commandOutput || await currentRunOutput(cockpit, service);
+        const logOutput = commandOutput || await currentRunOutput(cockpit, service, journalFallback);
         const url = extractApplicationUrl(logOutput, launcher.urlPattern);
         if (url)
             return rewriteApplicationUrl(url, hostname);
@@ -341,9 +343,9 @@ export async function startApplicationLauncher(cockpit, service, hostname = '') 
     const runtimeService = await runtimeApplicationService(cockpit, service, hostname);
     const outputFile = await prepareLauncherOutput(cockpit, unit);
     await cockpit.spawn(buildApplicationSystemdRunArguments(runtimeService, hostname, outputFile), { err: 'message' });
-    const url = await waitForApplicationUrl(cockpit, runtimeService, hostname);
+    const url = await waitForApplicationUrl(cockpit, runtimeService, hostname, { journalFallback: false });
     if (!url) {
-        const logs = String(await currentRunOutput(cockpit, runtimeService) || '').trim().split(/\r?\n/).slice(-4).join(' | ');
+        const logs = String(await currentRunOutput(cockpit, runtimeService, false) || '').trim().split(/\r?\n/).slice(-4).join(' | ');
         await stopApplicationLauncher(cockpit, runtimeService).catch(() => {});
         throw new Error(`Application did not publish a usable browser URL${logs ? `: ${logs}` : '.'}`);
     }
