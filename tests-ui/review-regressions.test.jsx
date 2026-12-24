@@ -656,3 +656,43 @@ test('an import reports a removed launcher that could not be stopped (#107)', as
         'Imported 1 bookmarks. Could not stop Writable shell (Failed to connect to bus). It may still be running.'
     ));
 });
+
+function SettingsProbe({ config, onRender }) {
+    const pageSettings = usePageSettings(config);
+    const management = useBookmarkManagement({
+        config,
+        configError: null,
+        configMissing: false,
+        canEdit: true,
+        view: reviewView,
+        pageSettings,
+    });
+    onRender({ management, pageSettings });
+    return (
+        <>
+            <h1>{pageSettings.previewConfig.title}</h1>
+            <output data-testid="settings-error">{pageSettings.error}</output>
+        </>
+    );
+}
+
+function renderSettings(config) {
+    const probe = { current: null };
+    render(<SettingsProbe config={config} onRender={value => { probe.current = value; }} />);
+    act(() => probe.current.management.setEditMode(true));
+    act(() => probe.current.management.openSettings());
+    return probe;
+}
+
+test('an empty page title is rejected instead of being reset to the default (#110)', async () => {
+    const file = fakeConfigFile({ ...BASE_CONFIG });
+    const probe = renderSettings(file.stored);
+
+    act(() => probe.current.pageSettings.setDraft(draft => ({ ...draft, title: '' })));
+    act(() => probe.current.management.submitSettings({ preventDefault() {} }));
+
+    assert.equal(screen.getByTestId('settings-error').textContent, 'Title is required.');
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.equal(file.writes, 0);
+    assert.equal(probe.current.pageSettings.open, true);
+});

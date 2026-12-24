@@ -459,8 +459,9 @@ export function useBookmarkManagement({ config, configError, configMissing, canE
 
     const submitSettings = event => {
         event.preventDefault();
-        const nextSettings = applyPageSettings(config, settingsDraft);
-        if (!String(nextSettings.title || '').trim()) {
+        // Check the draft itself: applyPageSettings already substitutes the
+        // default title for an empty one.
+        if (!String(settingsDraft.title || '').trim()) {
             pageSettings.setError('Title is required.');
             return;
         }
