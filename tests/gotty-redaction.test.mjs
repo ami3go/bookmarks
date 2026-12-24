@@ -80,6 +80,26 @@ test('ttyd option grammar does not swallow writable flags and consumes value opt
     assert.equal(facts.unknownOptions, false);
 });
 
+test('ttyd long flags such as --ipv6 and --url-arg do not hide a later --writable', () => {
+    for (const argv of [
+        ['ttyd', '--ipv6', '--writable', 'bash'],
+        ['ttyd', '--url-arg', '--writable', 'bash'],
+        ['ttyd', '--check-origin', '-a', '-O', '--writable', 'bash'],
+    ]) {
+        const { facts } = inspectFixture('ttyd', argv);
+        assert.equal(facts.permitWrite, true, argv.join(' '));
+        assert.equal(facts.unknownOptions, false, argv.join(' '));
+    }
+
+    const facts = inspectFixture('ttyd', [
+        'ttyd', '--socket-owner', 'user:group', '--index', '/srv/index.html', '--srv-buf-size', '8192',
+        '--base-path', '/term', '--writable', 'bash',
+    ]).facts;
+    assert.equal(facts.permitWrite, true);
+    assert.equal(facts.path, '/term/');
+    assert.equal(facts.unknownOptions, false);
+});
+
 test('terminal inspection rejects malformed PIDs before reading proc', () => {
     const result = spawnSync(
         'bash',
