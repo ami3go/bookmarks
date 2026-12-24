@@ -793,3 +793,24 @@ test('deleting a Docker launcher in the Applications manager removes the contain
     assert.ok(commands.includes('docker rm -f web-1'), commands.join('\n'));
     assert.deepEqual(file.stored.services, []);
 });
+
+test('a failed first configuration read keeps the saved collapsed groups (#116)', async () => {
+    const { Application } = await import('../src/app.jsx');
+    window.localStorage.setItem('cockpit-bookmarks:collapsed-groups', JSON.stringify(['group:Media', 'group:Network']));
+    window.cockpit = {
+        message: error => error?.message || String(error),
+        permission: () => ({ allowed: true, addEventListener() {}, removeEventListener() {}, close() {} }),
+        file: () => ({
+            watch: callback => {
+                callback(null, null, new Error('permission denied'));
+                return { remove() {} };
+            },
+            close() {},
+        }),
+    };
+
+    render(<AppProviders><Application /></AppProviders>);
+    await waitFor(() => assert.match(document.body.textContent, /permission denied/));
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.equal(window.localStorage.getItem('cockpit-bookmarks:collapsed-groups'), '["group:Media","group:Network"]');
+});

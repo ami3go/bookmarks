@@ -34,7 +34,9 @@ export const Application = () => {
     const canEdit = useAdminPermission();
     const pageSettings = usePageSettings(config);
     const displayConfig = pageSettings.previewConfig;
-    const view = useDashboardView(displayConfig, loaded, pageSettings.open);
+    // Collapsed groups are pruned against the loaded configuration; a failed
+    // first read leaves only the empty placeholder, so wait for a real one.
+    const view = useDashboardView(displayConfig, configLoadedOnce, pageSettings.open);
     const management = useBookmarkManagement({ config, configError, configMissing, canEdit, view, pageSettings });
     const loadFailed = Boolean(configError) && !configLoadedOnce;
     const [outputTarget, setOutputTarget] = useState(null);
