@@ -535,3 +535,48 @@ test('the Applications manager deletes only the chosen launcher, even without an
     });
     assert.deepEqual(file.stored.services.map(service => service.name), ['Legacy bookmark', 'Kept']);
 });
+
+test('same-tab bookmark links replace the whole Cockpit tab, not the plugin iframe (#105)', () => {
+    const service = {
+        id: 'same-tab',
+        sourceIndex: 0,
+        name: 'Router',
+        url: 'http://router.test',
+        resolvedUrl: 'http://router.test',
+        openMode: 'same-tab',
+    };
+    render(
+        <ServiceCard
+            service={service}
+            hostname="mini-pc.local"
+            editMode={false}
+            canEdit
+            saving={false}
+            isFavorites={false}
+            canMoveUp={false}
+            canMoveDown={false}
+            selectedBookmark={null}
+            dragSource={null}
+            compactMode={false}
+            onSelectService={() => {}}
+            onOpenService={() => {}}
+            onStopLauncher={() => {}}
+            onRestartLauncher={() => {}}
+            onViewOutput={() => {}}
+            onSetSelectedBookmark={() => {}}
+            onSetDragSource={() => {}}
+            onReorderBetween={() => {}}
+            onOpenEdit={() => {}}
+            onToggleFavorite={() => {}}
+            onDuplicateService={() => {}}
+            onOpenMoveToGroup={() => {}}
+            onMoveWithinGroup={() => {}}
+            onRequestDelete={() => {}}
+            onShowQr={() => {}}
+        />
+    );
+
+    const link = screen.getByRole('link', { name: /Router/ });
+    assert.equal(link.getAttribute('target'), '_top');
+    assert.equal(link.getAttribute('rel'), null);
+});

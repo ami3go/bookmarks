@@ -122,7 +122,7 @@ export function ServiceCard({
                         <a
                             className="bookmark-title-main bookmark-card-primary-link"
                             href={selectedEndpoint.url}
-                            target={opensSameTab ? '_self' : '_blank'}
+                            target={opensSameTab ? '_top' : '_blank'}
                             rel={opensSameTab ? undefined : 'noopener noreferrer'}
                         >
                             <span className="bookmark-icon" aria-hidden="true">{service.icon || '↗'}</span>
