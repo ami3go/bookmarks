@@ -580,3 +580,29 @@ test('same-tab bookmark links replace the whole Cockpit tab, not the plugin ifra
     assert.equal(link.getAttribute('target'), '_top');
     assert.equal(link.getAttribute('rel'), null);
 });
+
+const { LauncherEditorDialog } = await import('../src/launcher-editor-dialog.jsx');
+const { agentOfEmpiresDraft, buildApplicationService } = await import('../src/application-launcher.js');
+const { isAgentOfEmpiresService } = await import('../src/agent-of-empires.js');
+
+test('saving an Agent of Empires launcher stops the running aoe daemon (#106)', async () => {
+    const service = buildApplicationService(agentOfEmpiresDraft(8080));
+    assert.equal(isAgentOfEmpiresService(service), true);
+    const file = fakeConfigFile({ ...BASE_CONFIG, services: [service] });
+    const commands = [];
+    window.cockpit.spawn = async args => {
+        commands.push(args.join(' '));
+        if (args[0] === 'bash' && args.at(-1) === 'aoe')
+            return '/usr/bin/aoe\n';
+        return '';
+    };
+    let saved = null;
+
+    render(<LauncherEditorDialog service={service} onClose={() => {}} onSaved={value => { saved = value; }} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Save launcher' }));
+    await waitFor(() => assert.ok(saved));
+
+    assert.equal(file.writes, 1);
+    assert.ok(commands.some(command => /(^|\/)aoe serve --stop$/.test(command)), commands.join('\n'));
+    assert.equal(commands.some(command => command.startsWith('systemctl --user stop')), false);
+});
