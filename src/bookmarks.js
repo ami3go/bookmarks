@@ -210,7 +210,7 @@ export function normalizeConfig(config) {
     return {
         ...config,
         title: String(config.title || DEFAULT_CONFIG.title),
-        subtitle: String(config.subtitle || DEFAULT_CONFIG.subtitle),
+        subtitle: String(config.subtitle ?? DEFAULT_CONFIG.subtitle),
         eyebrow: String(config.eyebrow ?? DEFAULT_CONFIG.eyebrow),
         showEyebrow: config.showEyebrow !== false,
         showHeader: config.showHeader !== false,

@@ -23,6 +23,7 @@ import {
     validateBookmark,
     withHistory,
 } from '../src/bookmarks.js';
+import { applyPageSettings, pageSettingsFrom } from '../src/page-settings.js';
 
 test('expands host placeholders including IPv6', () => {
     assert.equal(expandUrl('http://{host}:3000', 'mini-pc.local'), 'http://mini-pc.local:3000');
@@ -293,4 +294,13 @@ test('normalizes imported bookmarks and preserves visibility, group order and se
     assert.equal(imported.services[0].favorite, true);
     assert.equal(imported.services[0].openMode, 'same-tab');
     assert.deepEqual(imported.services[1].tags, ['one', 'two']);
+});
+
+test('a cleared subtitle survives saving; a missing one falls back to the default', () => {
+    assert.equal(normalizeConfig({ services: [] }).subtitle, DEFAULT_CONFIG.subtitle);
+    assert.equal(normalizeConfig({ services: [], subtitle: '' }).subtitle, '');
+
+    const current = normalizeConfig({ services: [] });
+    const next = applyPageSettings(current, { ...pageSettingsFrom(current), subtitle: '' });
+    assert.equal(withHistory(current, next, 'Updated page settings').subtitle, '');
 });
