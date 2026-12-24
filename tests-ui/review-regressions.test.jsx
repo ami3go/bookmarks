@@ -696,3 +696,18 @@ test('an empty page title is rejected instead of being reset to the default (#11
     assert.equal(file.writes, 0);
     assert.equal(probe.current.pageSettings.open, true);
 });
+
+test('saved page settings stay on screen until the file watch catches up (#111)', async () => {
+    const file = fakeConfigFile({ ...BASE_CONFIG });
+    const probe = renderSettings(file.stored);
+
+    act(() => probe.current.pageSettings.setDraft(draft => ({ ...draft, title: 'Renamed dashboard' })));
+    assert.equal(screen.getByRole('heading', { level: 1 }).textContent, 'Renamed dashboard');
+    act(() => probe.current.management.submitSettings({ preventDefault() {} }));
+
+    await waitFor(() => assert.equal(file.writes, 1));
+    await waitFor(() => assert.equal(probe.current.pageSettings.open, false));
+    // The config prop still holds the old file contents: the watch has not fired.
+    assert.equal(screen.getByRole('heading', { level: 1 }).textContent, 'Renamed dashboard');
+    assert.equal(file.stored.title, 'Renamed dashboard');
+});

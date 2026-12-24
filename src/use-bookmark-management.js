@@ -179,7 +179,7 @@ export function useBookmarkManagement({ config, configError, configMissing, canE
                         ? `${successText} ${trimmed} oldest history entr${trimmed === 1 ? 'y was' : 'ies were'} removed to keep the configuration below ${MAX_CONFIG_SIZE.toLocaleString()} bytes.`
                         : successText,
                 });
-                onSuccess?.();
+                onSuccess?.(result);
             })
             .catch(error => {
                 setSaving(false);
@@ -466,7 +466,9 @@ export function useBookmarkManagement({ config, configError, configMissing, canE
             return;
         }
 
-        modifyConfig(current => applyPageSettings(current, settingsDraft), 'Page settings updated.', () => pageSettings.close(), 'Updated page settings', 'settings');
+        // commit() keeps the saved settings on screen until the file watch
+        // delivers the new configuration.
+        modifyConfig(current => applyPageSettings(current, settingsDraft), 'Page settings updated.', saved => pageSettings.commit(saved), 'Updated page settings', 'settings');
     };
 
     const exportConfig = () => {
