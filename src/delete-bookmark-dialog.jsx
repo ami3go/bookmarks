@@ -19,11 +19,11 @@ export function DeleteBookmarkDialog({ target, onClose, error, stopFailed = fals
                 {stopFailed && <p>The launcher may still be running. Delete anyway removes only its bookmark configuration.</p>}
             </ModalBody>
             <ModalFooter>
-                <Button variant="danger" onClick={() => onDelete(false)} isDisabled={saving}>
+                <Button variant="danger" onClick={() => onDelete({ force: false })} isDisabled={saving}>
                     {saving ? 'Deleting…' : stopFailed ? 'Retry stop and delete' : 'Delete'}
                 </Button>
                 {stopFailed && (
-                    <Button variant="secondary" onClick={() => onDelete(true)} isDisabled={saving}>
+                    <Button variant="secondary" onClick={() => onDelete({ force: true })} isDisabled={saving}>
                         Delete anyway
                     </Button>
                 )}

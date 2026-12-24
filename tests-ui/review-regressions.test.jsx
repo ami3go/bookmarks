@@ -441,3 +441,52 @@ test('importing a configuration replaces the services and keeps the previous sta
     assert.deepEqual(file.stored.history.map(entry => entry.config.services[0].name), ['Old']);
     await waitFor(() => assert.equal(screen.getByTestId('review-notice').textContent, 'Imported 1 bookmarks.'));
 });
+
+const { DeleteBookmarkDialog } = await import('../src/delete-bookmark-dialog.jsx');
+
+function DeleteProbe({ config, onRender }) {
+    const management = useBookmarkManagement({
+        config,
+        configError: null,
+        configMissing: false,
+        canEdit: true,
+        view: reviewView,
+        pageSettings: reviewPageSettings,
+    });
+    onRender(management);
+    return (
+        <DeleteBookmarkDialog
+            target={management.deleteTarget}
+            onClose={() => {}}
+            error={management.writeErrors.delete}
+            stopFailed={management.deleteStopFailed}
+            onDelete={management.deleteBookmark}
+            saving={management.saving}
+        />
+    );
+}
+
+test('"Delete anyway" deletes a launcher whose stop failed without retrying the stop (#99)', async () => {
+    const launcher = { ...idLessLauncher, id: 'terminal-1' };
+    const file = fakeConfigFile({ ...BASE_CONFIG, services: [launcher, { id: 'other', name: 'Other', url: 'http://other.test' }] });
+    let stopAttempts = 0;
+    window.cockpit.spawn = async args => {
+        if (args.includes('stop'))
+            stopAttempts += 1;
+        throw new Error('Failed to connect to bus: No medium found');
+    };
+    const probe = { current: null };
+    render(<DeleteProbe config={file.stored} onRender={management => { probe.current = management; }} />);
+
+    act(() => probe.current.setEditMode(true));
+    act(() => probe.current.requestDelete({ ...launcher, sourceIndex: 0 }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await waitFor(() => assert.ok(screen.getByRole('button', { name: 'Delete anyway' })));
+    assert.equal(stopAttempts, 1);
+    assert.equal(file.writes, 0);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete anyway' }));
+    await waitFor(() => assert.equal(file.writes, 1));
+    assert.equal(stopAttempts, 1, 'Delete anyway must not retry the stop');
+    assert.deepEqual(file.stored.services.map(service => service.id), ['other']);
+});
