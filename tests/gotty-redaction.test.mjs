@@ -33,7 +33,7 @@ test('GoTTY host inspection handles every credential spelling without exporting 
         ['gotty', '--credential=admin:s3cret', '--tls', 'bash'],
         ['gotty', '-credential', 'admin:s3cret', '-m', '/console', 'bash'],
         ['gotty', '-credential=admin:s3cret', '-t', 'bash'],
-        ['gotty', '-cadmin:s3cret', '-w', 'bash'],
+        ['gotty', '-c=admin:s3cret', '-w', 'bash'],
     ];
 
     for (const argv of variants) {
@@ -48,6 +48,30 @@ test('GoTTY host inspection handles every credential spelling without exporting 
     assert.equal(detailed.tls, true);
     assert.equal(detailed.permitWrite, true);
     assert.equal(detailed.path, '/console/');
+
+    // GoTTY's flag parser rejects attached values for -c, so this spelling is an
+    // unknown option rather than a credential. Its value is still never exported.
+    const attached = inspectFixture('gotty', ['gotty', '-cadmin:s3cret', '-w', 'bash']);
+    assert.equal(attached.facts.authentication, false);
+    assert.equal(attached.facts.unknownOptions, true);
+    assert.equal(attached.raw.includes('s3cret'), false);
+});
+
+test('GoTTY single-dash value options are not mistaken for an attached credential', () => {
+    const closeSignal = inspectFixture('gotty', ['gotty', '-close-signal', '9', '--permit-write', '--path', 'term', 'bash']).facts;
+    assert.equal(closeSignal.authentication, false);
+    assert.equal(closeSignal.permitWrite, true);
+    assert.equal(closeSignal.path, '/term/');
+
+    for (const argv of [
+        ['gotty', '-config', '/etc/gotty.conf', '-w', 'bash'],
+        ['gotty', '-close-timeout', '30', '-w', 'bash'],
+    ]) {
+        const { facts } = inspectFixture('gotty', argv);
+        assert.equal(facts.authentication, false, argv.join(' '));
+        assert.equal(facts.permitWrite, true, argv.join(' '));
+        assert.equal(facts.unknownOptions, false, argv.join(' '));
+    }
 });
 
 test('ttyd host inspection handles attached, bundled and long credential spellings', () => {

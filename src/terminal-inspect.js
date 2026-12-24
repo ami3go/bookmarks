@@ -51,7 +51,7 @@ if [ "$provider" = gotty ]; then
                 auth=1
                 i=$((i + 1))
                 ;;
-            --credential=*|-credential=*|-c=*|-c?*) auth=1 ;;
+            --credential=*|-credential=*|-c=*) auth=1 ;;
             --path|-path|-m)
                 i=$((i + 1))
                 [ "$i" -lt "\${#argv[@]}" ] && path="$(normalize_path "\${argv[$i]}")"
