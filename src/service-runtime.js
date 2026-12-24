@@ -139,6 +139,28 @@ async function openApplication(service, cockpit, hostname, openWindow, startAppl
     }
 }
 
+async function openDocker(service, cockpit, hostname, openWindow, startDocker) {
+    const tab = openPendingTab(
+        openWindow,
+        'Starting container…',
+        'Starting the configured Docker container on the Cockpit host.'
+    );
+    if (!tab)
+        return null;
+
+    try {
+        const result = await startDocker(cockpit, service, hostname);
+        emitLauncherStateChanged(service);
+        if (!tab.closed)
+            tab.location.replace(result.url);
+        return tab;
+    } catch (error) {
+        emitLauncherStateChanged(service);
+        writePendingTab(tab, 'Could not start container', errorMessage(cockpit, error));
+        return tab;
+    }
+}
+
 export function openService(service, {
     cockpit = window.cockpit,
     hostname = window.location.hostname,
@@ -146,12 +168,15 @@ export function openService(service, {
     startTerminal = startTerminalLauncher,
     startApplication = startApplicationLauncher,
     startAoE = startAgentOfEmpires,
+    startDocker = startDockerLauncher,
 } = {}) {
     const kind = serviceKind(service);
     if (kind === SERVICE_KIND_TERMINAL)
         return openTerminal(service, cockpit, hostname, openWindow, startTerminal);
     if (kind === SERVICE_KIND_APPLICATION)
         return openApplication(service, cockpit, hostname, openWindow, startApplication, startAoE);
+    if (kind === SERVICE_KIND_DOCKER)
+        return openDocker(service, cockpit, hostname, openWindow, startDocker);
 
     const url = service?.resolvedUrl || expandUrl(service?.url, hostname);
     if (service?.openMode === 'same-tab')

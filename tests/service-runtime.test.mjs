@@ -86,6 +86,52 @@ test('launcher startup failures stay in the pending tab with a useful error', as
     assert.deepEqual(navigations, []);
 });
 
+test('docker launcher starts its container before navigating the pending tab', async () => {
+    const { tab, navigations } = pendingTab();
+    const opens = [];
+    const starts = [];
+    const service = {
+        id: 'web',
+        type: 'docker-launcher',
+        name: 'Web',
+        url: 'http://{host}:47300/',
+    };
+
+    await openService(service, {
+        cockpit: {},
+        hostname: 'mini-pc.local',
+        openWindow: (...args) => {
+            opens.push(args);
+            return tab;
+        },
+        startDocker: async (...args) => {
+            starts.push(args);
+            return { url: 'http://mini-pc.local:47300/' };
+        },
+    });
+
+    assert.deepEqual(opens, [['about:blank', '_blank']]);
+    assert.equal(starts.length, 1);
+    assert.equal(starts[0][1], service);
+    assert.equal(starts[0][2], 'mini-pc.local');
+    assert.deepEqual(navigations, ['http://mini-pc.local:47300/']);
+});
+
+test('docker launcher startup failures stay in the pending tab', async () => {
+    const { tab, navigations } = pendingTab();
+
+    await openService({ id: 'web', type: 'docker-launcher', name: 'Web', url: 'http://{host}:47300/' }, {
+        cockpit: { message: error => error.message },
+        hostname: 'mini-pc.local',
+        openWindow: () => tab,
+        startDocker: async () => { throw new Error('Docker permission denied.'); },
+    });
+
+    assert.equal(tab.document.title, 'Could not start container');
+    assert.equal(tab.document.body.children.at(-1).textContent, 'Docker permission denied.');
+    assert.deepEqual(navigations, []);
+});
+
 test('launcher state parsing and lookup use one batched systemctl query', async () => {
     const output = [
         'Id=cockpit-bookmarks-gotty-term.service',
