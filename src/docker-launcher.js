@@ -481,6 +481,9 @@ export async function startDockerLauncher(cockpit, service, hostname = '') {
 
     state = await waitForDockerState(cockpit, containerName, launcher.startupTimeoutSeconds);
     if (state === 'exited' || state === 'dead' || state === 'missing') {
+        // Read the logs first: they explain the failure and disappear with
+        // the container.
+        const logs = String(await readDockerLogs(cockpit, service, 40) || '').trim().split(/\r?\n/).slice(-6).join(' | ');
         // If we just created a container and it failed to stay running, remove it
         if (created) {
             try {
@@ -489,7 +492,6 @@ export async function startDockerLauncher(cockpit, service, hostname = '') {
                 // Best effort - ignore errors when removing the failed container
             }
         }
-        const logs = String(await readDockerLogs(cockpit, service, 40) || '').trim().split(/\r?\n/).slice(-6).join(' | ');
         throw new Error(`Docker container ${created ? 'exited after creation' : 'did not stay running'}${logs ? `: ${logs}` : '.'}`);
     }
 

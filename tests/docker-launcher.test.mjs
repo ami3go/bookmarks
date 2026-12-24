@@ -54,8 +54,7 @@ function fakeDocker({ state = 'missing', becomeRunning = true, label = '' } = {}
             if (args[0] === 'docker' && args[1] === 'run') {
                 const labelArgument = args[args.indexOf('--label') + 1] || '';
                 current.label = labelArgument.slice(`${DOCKER_CONFIG_LABEL}=`.length);
-                if (becomeRunning)
-                    current.state = 'running';
+                current.state = becomeRunning ? 'running' : 'exited';
                 return 'container-id';
             }
             if (args[0] === 'docker' && args[1] === 'start') {
@@ -71,7 +70,7 @@ function fakeDocker({ state = 'missing', becomeRunning = true, label = '' } = {}
                 return 'removed';
             }
             if (args[0] === 'bash' && args[4].includes('docker logs'))
-                return 'started\n';
+                return current.state === 'missing' ? '' : 'started\nfatal: missing config\n';
             return '';
         },
     };
@@ -391,6 +390,19 @@ test('reports a failure to remove an outdated container instead of starting it',
         /Could not replace the outdated Docker container "nginx-test": removal of container stuck is already in progress/
     );
     assert.equal(calls.some(args => args[1] === 'start' || args[1] === 'run'), false);
+});
+
+test('a new container that exits during startup is reported with its logs, then removed', async () => {
+    const service = buildDockerService({ ...BASE, id: 'crashes' });
+    const { cockpit, calls, current } = fakeDocker({ becomeRunning: false });
+    await assert.rejects(
+        startDockerLauncher(cockpit, service, 'mini-pc.local'),
+        /Docker container exited after creation: started \| fatal: missing config/
+    );
+    assert.equal(current.state, 'missing');
+    const logsCall = calls.findIndex(args => args[0] === 'bash' && args[4].includes('docker logs'));
+    const removeCall = calls.findIndex(args => args[1] === 'rm');
+    assert.ok(logsCall !== -1 && logsCall < removeCall, 'logs must be read before the container is removed');
 });
 
 test('removeDockerLauncher removes existing container', async () => {
