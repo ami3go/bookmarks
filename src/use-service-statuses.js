@@ -21,11 +21,17 @@ export function useServiceStatuses(services, hostname = window.location.hostname
     const [statuses, setStatuses] = useState({});
     const [refreshing, setRefreshing] = useState(false);
 
-    const entries = useMemo(() => services.map((service, index) => ({
-        key: serviceStatusKey({ ...service, sourceIndex: index }),
-        enabled: service.statusCheck !== false,
-        endpoints: serviceEndpoints(service, hostname),
-    })), [services, hostname]);
+    // `services` is a new array after every configuration write, including
+    // favorites, reordering and renames. Rebuild the entries from a signature of
+    // only what is probed, so the probes below re-run only when that changes.
+    const signature = useMemo(() => JSON.stringify(services
+        .map((service, index) => ({
+            key: serviceStatusKey({ ...service, sourceIndex: index }),
+            enabled: service.statusCheck !== false,
+            endpoints: serviceEndpoints(service, hostname),
+        }))
+        .sort((left, right) => left.key.localeCompare(right.key))), [services, hostname]);
+    const entries = useMemo(() => JSON.parse(signature), [signature]);
 
     const refresh = async () => {
         setRefreshing(true);

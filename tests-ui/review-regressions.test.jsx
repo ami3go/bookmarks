@@ -814,3 +814,36 @@ test('a failed first configuration read keeps the saved collapsed groups (#116)'
     await new Promise(resolve => setTimeout(resolve, 20));
     assert.equal(window.localStorage.getItem('cockpit-bookmarks:collapsed-groups'), '["group:Media","group:Network"]');
 });
+
+const { useServiceStatuses } = await import('../src/use-service-statuses.js');
+
+function StatusProbe({ services }) {
+    const { summary } = useServiceStatuses(services, 'mini-pc.local');
+    return <output data-testid="status-summary">{JSON.stringify(summary)}</output>;
+}
+
+test('availability is probed again only when probed endpoints change (#120)', async () => {
+    const probed = [];
+    window.cockpit = {
+        message: error => error?.message || String(error),
+        spawn: async args => {
+            probed.push(args.at(-2));
+            return '';
+        },
+    };
+    const one = { id: 'one', name: 'One', url: 'http://one.test' };
+    const two = { id: 'two', name: 'Two', url: 'http://two.test' };
+
+    const { rerender } = render(<StatusProbe services={[one, two]} />);
+    await waitFor(() => assert.match(screen.getByTestId('status-summary').textContent, /"online":2/));
+    assert.deepEqual([...probed].sort(), ['one.test', 'two.test']);
+
+    // A favorite toggle, a rename and a reorder produce a new array with the same probe inputs.
+    rerender(<StatusProbe services={[{ ...two, favorite: true, name: 'Second' }, one]} />);
+    await new Promise(resolve => setTimeout(resolve, 30));
+    assert.equal(probed.length, 2);
+
+    rerender(<StatusProbe services={[one, { ...two, url: 'http://two-new.test' }]} />);
+    await waitFor(() => assert.equal(probed.length, 4));
+    assert.deepEqual(probed.slice(2).sort(), ['one.test', 'two-new.test']);
+});
