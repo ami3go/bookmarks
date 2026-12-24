@@ -482,9 +482,9 @@ export function useBookmarkManagement({ config, configError, configMissing, canE
             return;
 
         modifyConfig(current => ({
-            ...importCandidate.config,
+            ...importCandidate,
             history: current.history,
-        }), `Imported ${importCandidate.config.services.length} bookmarks.`, () => {
+        }), `Imported ${importCandidate.services.length} bookmarks.`, () => {
             setImportCandidate(null);
             setQuery('');
             setGroupFilter('all');

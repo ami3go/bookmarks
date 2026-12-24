@@ -52,7 +52,7 @@ if (!dom.window.matchMedia) {
     });
 }
 
-const { cleanup, fireEvent, render, screen, waitFor } = await import('@testing-library/react');
+const { act, cleanup, fireEvent, render, screen, waitFor } = await import('@testing-library/react');
 const { DashboardHeader } = await import('../src/dashboard-header.jsx');
 const { ServiceCard } = await import('../src/service-card.jsx');
 const { useBookmarkManagement } = await import('../src/use-bookmark-management.js');
@@ -375,4 +375,69 @@ test('a configuration read failure shows an explicit error state instead of the 
     } finally {
         cleanup();
     }
+});
+
+// Regressions from the 2026-12-24 code review (#98–#120).
+
+const reviewView = { hostname: 'mini-pc.local', query: '', setQuery() {}, groupFilter: 'all', setGroupFilter() {}, groups: [], setDragSource() {} };
+const reviewPageSettings = { open: false, draft: {}, error: '', close() {}, commit() {}, openFor() {}, setOpen() {}, setDraft() {}, setError() {} };
+
+function fakeConfigFile(initial) {
+    const file = { stored: initial, writes: 0 };
+    window.cockpit = {
+        message: error => error?.message || String(error),
+        file: () => ({
+            read: async () => [file.stored, `tag-${file.writes}`],
+            replace: async value => {
+                file.stored = value;
+                file.writes += 1;
+            },
+            close() {},
+        }),
+    };
+    return file;
+}
+
+function ManagementProbe({ config, pageSettings = reviewPageSettings, onRender }) {
+    const management = useBookmarkManagement({
+        config,
+        configError: null,
+        configMissing: false,
+        canEdit: true,
+        view: reviewView,
+        pageSettings,
+    });
+    onRender(management);
+    return <output data-testid="review-notice">{management.notice?.text || ''}</output>;
+}
+
+function renderManagement(config, props = {}) {
+    const probe = { current: null };
+    render(<ManagementProbe config={config} {...props} onRender={management => { probe.current = management; }} />);
+    return probe;
+}
+
+function importFile(value) {
+    const text = JSON.stringify(value);
+    return { target: { files: [{ size: text.length, text: async () => text }], value: '' } };
+}
+
+test('importing a configuration replaces the services and keeps the previous state in history (#98)', async () => {
+    const file = fakeConfigFile({ ...BASE_CONFIG, services: [{ id: 'old', name: 'Old', url: 'http://old.test' }] });
+    const probe = renderManagement(file.stored);
+
+    act(() => probe.current.setEditMode(true));
+    await act(() => probe.current.handleImportFile(importFile({
+        ...BASE_CONFIG,
+        title: 'Imported',
+        services: [{ id: 'new', name: 'New', url: 'http://new.test' }],
+    })));
+    assert.deepEqual(probe.current.importCandidate.services.map(service => service.name), ['New']);
+
+    act(() => probe.current.confirmImport());
+    await waitFor(() => assert.equal(file.writes, 1));
+    assert.equal(file.stored.title, 'Imported');
+    assert.deepEqual(file.stored.services.map(service => service.name), ['New']);
+    assert.deepEqual(file.stored.history.map(entry => entry.config.services[0].name), ['Old']);
+    await waitFor(() => assert.equal(screen.getByTestId('review-notice').textContent, 'Imported 1 bookmarks.'));
 });
