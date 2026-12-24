@@ -358,15 +358,18 @@ async function waitForDockerState(cockpit, containerName, timeoutSeconds, sleepF
     return state;
 }
 
-export async function readDockerLogs(cockpit, service, lines = 200) {
+// The last `lines` log lines, capped at `maxBytes` like systemd launcher
+// output, so a chatty container cannot flood the output dialog.
+export async function readDockerLogs(cockpit, service, lines = 200, maxBytes = 65536) {
     const containerName = dockerContainerName(service);
     if (!cockpit?.spawn || !containerName)
         return '';
     try {
-        return await cockpit.spawn(
-            ['docker', 'logs', '--tail', String(lines), containerName],
-            { err: 'out' }
-        );
+        return await cockpit.spawn([
+            'bash', '--noprofile', '--norc', '-c',
+            'set -o pipefail; docker logs --tail "$1" "$2" 2>&1 | tail -c "$3"',
+            '_', String(Math.max(1, lines)), containerName, String(Math.max(1, maxBytes)),
+        ], { err: 'out' });
     } catch (_) {
         return '';
     }

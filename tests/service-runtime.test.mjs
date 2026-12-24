@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 
 import {
     launcherStates,
     openService,
     parseLauncherStates,
+    readServiceOutput,
     stopAndRemoveService,
 } from '../src/service-runtime.js';
 
@@ -238,4 +243,30 @@ test('deleting a Docker launcher stops and removes its container; other launcher
     commands.length = 0;
     await stopAndRemoveService({ id: 'term', type: 'gotty-launcher', name: 'Terminal' }, cockpit);
     assert.deepEqual(commands, ['systemctl --user stop cockpit-bookmarks-gotty-term.service']);
+});
+
+test('Docker output is capped in bytes, not read as tens of thousands of lines', async () => {
+    const calls = [];
+    const cockpit = { spawn: async args => { calls.push(args); return ''; } };
+    const service = { id: 'web', type: 'docker-launcher', dockerLauncher: { image: 'nginx:latest', containerName: 'web-1' } };
+    await readServiceOutput(service, cockpit, 4096);
+    const [args] = calls;
+    assert.deepEqual(args.slice(-3), ['1000', 'web-1', '4096']);
+
+    // Run the generated command against a fake docker that prints 10000 long lines.
+    const directory = mkdtempSync(join(tmpdir(), 'bookmarks-docker-logs-'));
+    try {
+        const docker = join(directory, 'docker');
+        writeFileSync(docker, '#!/bin/sh\n[ "$1 $2 $3 $4" = "logs --tail 1000 web-1" ] || exit 3\nseq 1 10000 | sed "s/$/ $(printf %080d 0)/"\n');
+        chmodSync(docker, 0o755);
+        const result = spawnSync(args[0], args.slice(1), {
+            encoding: 'utf8',
+            env: { ...process.env, PATH: `${directory}:${process.env.PATH}` },
+        });
+        assert.equal(result.status, 0, result.stderr);
+        assert.equal(Buffer.byteLength(result.stdout), 4096);
+        assert.match(result.stdout, /10000 0+\n$/);
+    } finally {
+        rmSync(directory, { recursive: true, force: true });
+    }
 });

@@ -230,10 +230,12 @@ export async function restartService(service, {
     return result;
 }
 
+const DOCKER_OUTPUT_LINES = 1000;
+
 export async function readServiceOutput(service, cockpit = window.cockpit, maxBytes = 65536) {
     const kind = serviceKind(service);
     if (kind === SERVICE_KIND_DOCKER)
-        return readDockerLogs(cockpit, service, maxBytes);
+        return readDockerLogs(cockpit, service, DOCKER_OUTPUT_LINES, maxBytes);
 
     const unit = serviceUnitName(service);
     if (!unit)

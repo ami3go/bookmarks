@@ -70,7 +70,7 @@ function fakeDocker({ state = 'missing', becomeRunning = true, label = '' } = {}
                 current.state = 'missing';
                 return 'removed';
             }
-            if (args[0] === 'docker' && args[1] === 'logs')
+            if (args[0] === 'bash' && args[4].includes('docker logs'))
                 return 'started\n';
             return '';
         },
