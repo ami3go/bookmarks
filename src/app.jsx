@@ -13,6 +13,7 @@ import {
 } from './cockpit-config.js';
 import { DashboardHeader } from './dashboard-header.jsx';
 import { EditToolbar } from './edit-toolbar.jsx';
+import { cockpitMessage } from './launcher-runtime.js';
 import { LauncherEditorDialog } from './launcher-editor-dialog.jsx';
 import { LauncherOutputDialog } from './launcher-output-dialog.jsx';
 import { ManagementDialogs } from './management-dialogs.jsx';
@@ -20,14 +21,6 @@ import { readServiceOutput, restartService, stopService } from './service-runtim
 import { useBookmarkManagement } from './use-bookmark-management.js';
 import { useDashboardView } from './use-dashboard-view.js';
 import { usePageSettings } from './use-page-settings.js';
-
-function runtimeError(error) {
-    try {
-        return window.cockpit?.message ? window.cockpit.message(error) : String(error?.message || error || 'Unknown error');
-    } catch (_) {
-        return String(error?.message || error || 'Unknown error');
-    }
-}
 
 export const Application = () => {
     const { config, configError, configMissing, loaded, configLoadedOnce } = useConfiguration();
@@ -49,7 +42,7 @@ export const Application = () => {
             await stopService(service);
             management.setNotice({ variant: 'success', text: `${service.name || 'Launcher'} stopped.` });
         } catch (error) {
-            management.setNotice({ variant: 'danger', text: `Could not stop ${service.name || 'launcher'}: ${runtimeError(error)}` });
+            management.setNotice({ variant: 'danger', text: `Could not stop ${service.name || 'launcher'}: ${cockpitMessage(error)}` });
         }
     };
 
@@ -58,7 +51,7 @@ export const Application = () => {
             await restartService(service);
             management.setNotice({ variant: 'success', text: `${service.name || 'Launcher'} restarted.` });
         } catch (error) {
-            management.setNotice({ variant: 'danger', text: `Could not restart ${service.name || 'launcher'}: ${runtimeError(error)}` });
+            management.setNotice({ variant: 'danger', text: `Could not restart ${service.name || 'launcher'}: ${cockpitMessage(error)}` });
         }
     };
 
@@ -70,7 +63,7 @@ export const Application = () => {
         try {
             setOutputText(await readServiceOutput(service));
         } catch (error) {
-            setOutputText(`Could not read launcher output: ${runtimeError(error)}`);
+            setOutputText(`Could not read launcher output: ${cockpitMessage(error)}`);
         } finally {
             setOutputLoading(false);
         }
@@ -85,7 +78,7 @@ export const Application = () => {
                 text: `Configuration repaired. Removed ${result.removedHistoryEntries} history entr${result.removedHistoryEntries === 1 ? 'y' : 'ies'}; bookmarks and page settings were kept.`,
             });
         } catch (error) {
-            management.setNotice({ variant: 'danger', text: `Could not repair ${CONFIG_PATH}: ${runtimeError(error)}` });
+            management.setNotice({ variant: 'danger', text: `Could not repair ${CONFIG_PATH}: ${cockpitMessage(error)}` });
         } finally {
             setRepairingConfig(false);
         }
@@ -145,7 +138,7 @@ export const Application = () => {
 
                 {loadFailed ? (
                     <Alert isInline variant="danger" title={`Could not load ${CONFIG_PATH}`} className="bookmarks-notice">
-                        <p>{runtimeError(configError)}</p>
+                        <p>{cockpitMessage(configError)}</p>
                         <Button variant="secondary" onClick={() => window.location.reload()}>Reload page</Button>
                     </Alert>
                 ) : !loaded ? (

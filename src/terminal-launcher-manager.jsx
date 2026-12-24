@@ -9,6 +9,7 @@ import { findBookmarkIndex } from './bookmarks.js';
 import { modifyConfiguration, readConfiguration } from './cockpit-config.js';
 import { LauncherEditorDialog } from './launcher-editor-dialog.jsx';
 import { LauncherOutputDialog } from './launcher-output-dialog.jsx';
+import { cockpitMessage } from './launcher-runtime.js';
 import {
     isLauncherService,
     launcherStates,
@@ -30,14 +31,6 @@ function launcherTypeLabel(service) {
     if (serviceKind(service) === 'terminal')
         return terminalProviderLabel(normalizeTerminalLauncher(service.gottyLauncher).provider);
     return 'Application';
-}
-
-function messageFor(error) {
-    try {
-        return window.cockpit?.message ? window.cockpit.message(error) : String(error?.message || error || 'Unknown error');
-    } catch (_) {
-        return String(error?.message || error || 'Unknown error');
-    }
 }
 
 export function TerminalLauncherManager({ visible = true, onOpenChange }) {
@@ -88,7 +81,7 @@ export function TerminalLauncherManager({ visible = true, onOpenChange }) {
         try {
             await refresh();
         } catch (error) {
-            setNotice(`Could not load applications: ${messageFor(error)}`);
+            setNotice(`Could not load applications: ${cockpitMessage(error)}`);
         }
         setOpen(true);
     };
@@ -101,7 +94,7 @@ export function TerminalLauncherManager({ visible = true, onOpenChange }) {
             await refresh();
             setNotice(`${service.name || 'Launcher'} stopped.`);
         } catch (error) {
-            setNotice(`Could not stop ${service.name || 'launcher'}: ${messageFor(error)}`);
+            setNotice(`Could not stop ${service.name || 'launcher'}: ${cockpitMessage(error)}`);
         } finally {
             setSaving(false);
         }
@@ -113,7 +106,7 @@ export function TerminalLauncherManager({ visible = true, onOpenChange }) {
         try {
             setOutput(await readServiceOutput(service));
         } catch (error) {
-            setOutput(`Could not read output: ${messageFor(error)}`);
+            setOutput(`Could not read output: ${cockpitMessage(error)}`);
         } finally {
             setOutputLoading(false);
         }
@@ -129,7 +122,7 @@ export function TerminalLauncherManager({ visible = true, onOpenChange }) {
             try {
                 await stopAndRemoveService(service);
             } catch (error) {
-                deleteAnyway = window.confirm(`Could not stop ${service.name || 'launcher'}: ${messageFor(error)}\n\nDelete the bookmark anyway? The process may remain running.`);
+                deleteAnyway = window.confirm(`Could not stop ${service.name || 'launcher'}: ${cockpitMessage(error)}\n\nDelete the bookmark anyway? The process may remain running.`);
                 if (!deleteAnyway)
                     return;
             }
@@ -146,7 +139,7 @@ export function TerminalLauncherManager({ visible = true, onOpenChange }) {
             await refresh();
             setNotice(deleteAnyway ? 'Launcher bookmark deleted; the process may still be running.' : 'Launcher deleted.');
         } catch (error) {
-            setNotice(`Could not delete launcher: ${messageFor(error)}`);
+            setNotice(`Could not delete launcher: ${cockpitMessage(error)}`);
         } finally {
             setSaving(false);
         }
@@ -192,7 +185,7 @@ export function TerminalLauncherManager({ visible = true, onOpenChange }) {
                     )}
                 </ModalBody>
                 <ModalFooter>
-                    <Button variant="secondary" onClick={() => refresh().catch(error => setNotice(messageFor(error)))} isDisabled={saving}>Refresh</Button>
+                    <Button variant="secondary" onClick={() => refresh().catch(error => setNotice(cockpitMessage(error)))} isDisabled={saving}>Refresh</Button>
                     <Button variant="link" onClick={() => setOpen(false)} isDisabled={saving}>Close</Button>
                 </ModalFooter>
             </Modal>

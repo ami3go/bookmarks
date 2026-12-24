@@ -1,3 +1,5 @@
+import { errorMessage } from './launcher-runtime.js';
+
 const TERMINAL_PROVIDER_GOTTY = 'gotty';
 const TERMINAL_PROVIDER_TTYD = 'ttyd';
 
@@ -94,14 +96,6 @@ export function evaluateTerminalProviderCompatibility(provider, versionOutput, h
     };
 }
 
-function errorText(cockpit, error) {
-    try {
-        return cockpit?.message ? cockpit.message(error) : String(error?.message || error || 'Unknown error');
-    } catch (_) {
-        return String(error?.message || error || 'Unknown error');
-    }
-}
-
 export async function checkTerminalProviderCompatibility(cockpit, provider, binary) {
     const normalizedProvider = normalizeProvider(provider);
     const label = providerLabel(normalizedProvider);
@@ -175,7 +169,7 @@ export async function checkTerminalProviderCompatibility(cockpit, provider, bina
             requiredOptions: requiredTerminalProviderOptions(normalizedProvider),
             missingOptions: [],
             versionVerified: false,
-            error: errorText(cockpit, versionError),
+            error: errorMessage(cockpit, versionError),
         };
     }
 
@@ -186,7 +180,7 @@ export async function checkTerminalProviderCompatibility(cockpit, provider, bina
         available: true,
         versionProbeFailed: Boolean(versionError),
         helpProbeFailed: Boolean(helpError),
-        error: helpError ? errorText(cockpit, helpError) : '',
+        error: helpError ? errorMessage(cockpit, helpError) : '',
     };
 }
 

@@ -16,6 +16,11 @@ export function errorMessage(cockpit, error) {
     }
 }
 
+// errorMessage() for the page's own Cockpit instance.
+export function cockpitMessage(error) {
+    return errorMessage(globalThis.window?.cockpit, error);
+}
+
 export async function resolveExecutablePath(cockpit, executable) {
     const command = cleanLauncherText(executable);
     if (!command || command.includes('/'))

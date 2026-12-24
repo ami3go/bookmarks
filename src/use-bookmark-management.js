@@ -24,6 +24,7 @@ import {
 import { runtimeFreeService, serviceSelectionKey } from './bookmark-ui.js';
 import { modifyConfiguration } from './cockpit-config.js';
 import { normalizeImportedConfiguration } from './import-config.js';
+import { cockpitMessage } from './launcher-runtime.js';
 import { applyPageSettings } from './page-settings.js';
 import { isLauncherService, openService as openConfiguredService, stopAndRemoveService, stopService } from './service-runtime.js';
 import { TERMINAL_LAUNCHER_TYPE } from './terminal-launcher.js';
@@ -58,14 +59,6 @@ function launchersToStop(currentServices, nextServices) {
     );
     return (currentServices || []).filter(service =>
         isLauncherService(service) && service.id && next.get(service.id) !== launcherSettings(service));
-}
-
-function cockpitMessage(error) {
-    try {
-        return window.cockpit?.message ? window.cockpit.message(error) : String(error?.message || error || 'Unknown error');
-    } catch (_) {
-        return String(error?.message || error || 'Unknown error');
-    }
 }
 
 export function useBookmarkManagement({ config, configError, configMissing, canEdit, view, pageSettings }) {

@@ -12,6 +12,7 @@ import {
 } from './application-launcher.js';
 import { modifyConfiguration } from './cockpit-config.js';
 import { ApplicationLauncherFields, TerminalLauncherFields } from './launcher-form-fields.jsx';
+import { cockpitMessage } from './launcher-runtime.js';
 import { stopService } from './service-runtime.js';
 import {
     TERMINAL_LAUNCHER_TYPE,
@@ -21,14 +22,6 @@ import {
     normalizeTerminalProvider,
     validateLauncherDraft,
 } from './terminal-launcher.js';
-
-function messageFor(error) {
-    try {
-        return window.cockpit?.message ? window.cockpit.message(error) : String(error?.message || error || 'Unknown error');
-    } catch (_) {
-        return String(error?.message || error || 'Unknown error');
-    }
-}
 
 function isTerminal(service) {
     return service?.type === TERMINAL_LAUNCHER_TYPE;
@@ -122,7 +115,7 @@ export function LauncherEditorDialog({ service, onClose, onSaved }) {
                 // the Agent of Empires daemon), so the new settings apply on next open.
                 await stopService(original, window.cockpit);
             } catch (stopError) {
-                setNotice(`Settings saved, but the old running launcher could not be stopped: ${messageFor(stopError)}`);
+                setNotice(`Settings saved, but the old running launcher could not be stopped: ${cockpitMessage(stopError)}`);
                 onSaved?.(savedService);
                 return;
             }
@@ -130,7 +123,7 @@ export function LauncherEditorDialog({ service, onClose, onSaved }) {
             onSaved?.(savedService);
             onClose?.();
         } catch (error) {
-            setNotice(`Could not save launcher: ${messageFor(error)}`);
+            setNotice(`Could not save launcher: ${cockpitMessage(error)}`);
         } finally {
             setSaving(false);
         }
