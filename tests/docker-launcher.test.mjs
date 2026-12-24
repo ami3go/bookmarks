@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+    DOCKER_CONFIG_LABEL,
     DOCKER_LAUNCHER_TYPE,
     buildDockerRunArguments,
     buildDockerService,
+    dockerConfigFingerprint,
     dockerContainerState,
     dockerDraft,
     dockerUrl,
@@ -37,21 +39,22 @@ const BASE = {
     accent: 'blue',
 };
 
-function fakeDocker({ state = 'missing', becomeRunning = true, inspectOutput = null } = {}) {
+// `label` is the configuration fingerprint label of an existing container ('' when it has none).
+function fakeDocker({ state = 'missing', becomeRunning = true, label = '' } = {}) {
     const calls = [];
-    const current = { state };
+    const current = { state, label };
     const cockpit = {
         spawn: async args => {
             calls.push(args);
             if (args[0] === 'docker' && args[1] === 'inspect') {
-                if (inspectOutput !== null) {
-                    return inspectOutput;
-                }
-                return current.state === 'missing' ? '' : `${current.state}\n`;
+                if (current.state === 'missing')
+                    return '';
+                return args[3].includes('.Config.Labels') ? `${current.label || '<no value>'}\n` : `${current.state}\n`;
             }
             if (args[0] === 'docker' && args[1] === 'run') {
-                if (becomeRunning)
-                    current.state = 'running';
+                const labelArgument = args[args.indexOf('--label') + 1] || '';
+                current.label = labelArgument.slice(`${DOCKER_CONFIG_LABEL}=`.length);
+                current.state = becomeRunning ? 'running' : 'exited';
                 return 'container-id';
             }
             if (args[0] === 'docker' && args[1] === 'start') {
@@ -66,8 +69,8 @@ function fakeDocker({ state = 'missing', becomeRunning = true, inspectOutput = n
                 current.state = 'missing';
                 return 'removed';
             }
-            if (args[0] === 'docker' && args[1] === 'logs')
-                return 'started\n';
+            if (args[0] === 'bash' && args[4].includes('docker logs'))
+                return current.state === 'missing' ? '' : 'started\nfatal: missing config\n';
             return '';
         },
     };
@@ -156,8 +159,8 @@ test('creates a missing container on start', async () => {
 });
 
 test('starts an existing stopped container instead of recreating it', async () => {
-    const { cockpit, calls } = fakeDocker({ state: 'exited' });
     const service = buildDockerService({ ...BASE, id: 'start-me' });
+    const { cockpit, calls } = fakeDocker({ state: 'exited', label: dockerConfigFingerprint(service) });
     const result = await startDockerLauncher(cockpit, service, 'mini-pc.local');
     assert.equal(result.created, false);
     assert.ok(calls.some(args => args[1] === 'start'));
@@ -165,8 +168,8 @@ test('starts an existing stopped container instead of recreating it', async () =
 });
 
 test('reuses a running container', async () => {
-    const { cockpit, calls } = fakeDocker({ state: 'running' });
     const service = buildDockerService({ ...BASE, id: 'running' });
+    const { cockpit, calls } = fakeDocker({ state: 'running', label: dockerConfigFingerprint(service) });
     const result = await startDockerLauncher(cockpit, service, 'mini-pc.local');
     assert.equal(result.reused, true);
     assert.equal(calls.some(args => args[1] === 'run'), false);
@@ -311,59 +314,95 @@ test('imports a Docker launcher with proper summary', () => {
     assert.ok(!summary.environment.includes('Europe/Berlin')); // Should not contain the value
 });
 
-test('handles stale containers with matching config', async () => {
-    const { cockpit, calls } = fakeDocker({ 
-        state: 'exited', 
-        inspectOutput: 'nginx:latest\t{"80/tcp":[{"HostIp":"0.0.0.0","HostPort":"47300"}]}' 
-    });
-    const service = buildDockerService({ ...BASE, id: 'stale-match' });
-    const result = await startDockerLauncher(cockpit, service, 'mini-pc.local');
-    assert.equal(result.created, false);
-    // Should call start, not run
-    assert.ok(calls.some(args => args[1] === 'start'));
-    assert.equal(calls.some(args => args[1] === 'run'), false);
+test('docker run labels the container with a fingerprint of its whole configuration', () => {
+    const service = buildDockerService(BASE);
+    const argv = buildDockerRunArguments(service);
+    const label = argv[argv.indexOf('--label') + 1];
+    assert.equal(label, `${DOCKER_CONFIG_LABEL}=${dockerConfigFingerprint(service)}`);
+    assert.match(dockerConfigFingerprint(service), /^[0-9a-f]{16}$/);
+    assert.equal(dockerConfigFingerprint(buildDockerService(BASE)), dockerConfigFingerprint(service));
+
+    for (const change of [
+        { bindAddress: '127.0.0.1' },
+        { ports: '47301:80' },
+        { volumes: '/srv/other:/usr/share/nginx/html:ro' },
+        { environment: 'TZ=UTC' },
+        { command: '--debug' },
+        { image: 'nginx:1.27' },
+    ])
+        assert.notEqual(dockerConfigFingerprint(buildDockerService({ ...BASE, ...change })), dockerConfigFingerprint(service), JSON.stringify(change));
 });
 
-test('removes stale container with mismatched image', async () => {
-    const { cockpit, calls } = fakeDocker({ 
-        state: 'exited', 
-        inspectOutput: 'old-image:latest\t{"80/tcp":[{"HostIp":"0.0.0.0","HostPort":"47300"}]}' 
+for (const [description, change] of [
+    ['bind address', { bindAddress: '127.0.0.1' }],
+    ['volumes', { volumes: '' }],
+    ['environment', { environment: 'TZ=UTC' }],
+    ['command', { command: '--debug' }],
+    ['image', { image: 'nginx:1.27' }],
+    ['published ports', { ports: '47301:80' }],
+]) {
+    test(`recreates a stopped container whose ${description} changed`, async () => {
+        const previous = buildDockerService({ ...BASE, id: 'stale' });
+        const service = buildDockerService({ ...BASE, ...change, id: 'stale' });
+        const { cockpit, calls, current } = fakeDocker({ state: 'exited', label: dockerConfigFingerprint(previous) });
+        const result = await startDockerLauncher(cockpit, service, 'mini-pc.local');
+        assert.equal(result.created, true);
+        assert.ok(calls.some(args => args[1] === 'rm'));
+        assert.equal(calls.some(args => args[1] === 'start'), false);
+        assert.deepEqual(calls.find(args => args[1] === 'run'), buildDockerRunArguments(service));
+        assert.equal(current.label, dockerConfigFingerprint(service));
     });
-    const service = buildDockerService({ ...BASE, id: 'stale-image' });
+}
+
+test('recreates a running container whose configuration changed', async () => {
+    const previous = buildDockerService({ ...BASE, id: 'stale-running' });
+    const service = buildDockerService({ ...BASE, bindAddress: '127.0.0.1', id: 'stale-running' });
+    const { cockpit, calls } = fakeDocker({ state: 'running', label: dockerConfigFingerprint(previous) });
+    const result = await startDockerLauncher(cockpit, service, 'mini-pc.local');
+    assert.equal(result.reused, false);
+    assert.equal(result.created, true);
+    assert.ok(calls.some(args => args[1] === 'rm'));
+    assert.ok(calls.some(args => args.includes('127.0.0.1:47300:80')));
+});
+
+test('recreates a container created without a configuration label', async () => {
+    const service = buildDockerService({ ...BASE, id: 'unlabelled' });
+    const { cockpit, calls } = fakeDocker({ state: 'exited', label: '' });
     const result = await startDockerLauncher(cockpit, service, 'mini-pc.local');
     assert.equal(result.created, true);
-    // Should call rm and run, not start
     assert.ok(calls.some(args => args[1] === 'rm'));
-    assert.ok(calls.some(args => args[1] === 'run'));
     assert.equal(calls.some(args => args[1] === 'start'), false);
 });
 
-test('removes stale container with mismatched port', async () => {
-    const { cockpit, calls } = fakeDocker({ 
-        state: 'exited', 
-        inspectOutput: 'nginx:latest\t{"80/tcp":[{"HostIp":"0.0.0.0","HostPort":"47301"}]}' 
-    });
-    const service = buildDockerService({ ...BASE, id: 'stale-port' });
-    const result = await startDockerLauncher(cockpit, service, 'mini-pc.local');
-    assert.equal(result.created, true);
-    // Should call rm and run, not start
-    assert.ok(calls.some(args => args[1] === 'rm'));
-    assert.ok(calls.some(args => args[1] === 'run'));
-    assert.equal(calls.some(args => args[1] === 'start'), false);
+test('reports a failure to remove an outdated container instead of starting it', async () => {
+    const service = buildDockerService({ ...BASE, id: 'stuck' });
+    const { cockpit, calls } = fakeDocker({ state: 'exited', label: 'outdated' });
+    const spawn = cockpit.spawn;
+    cockpit.spawn = async args => {
+        if (args[1] === 'rm') {
+            calls.push(args);
+            throw new Error('removal of container stuck is already in progress');
+        }
+        return spawn(args);
+    };
+    await assert.rejects(
+        startDockerLauncher(cockpit, service, 'mini-pc.local'),
+        /Could not replace the outdated Docker container "nginx-test": removal of container stuck is already in progress/
+    );
+    assert.equal(calls.some(args => args[1] === 'start' || args[1] === 'run'), false);
 });
 
-test('handles malformed inspect output gracefully', async () => {
-    const { cockpit, calls } = fakeDocker({ 
-        state: 'exited', 
-        inspectOutput: 'garbage' 
-    });
-    const service = buildDockerService({ ...BASE, id: 'malformed-inspect' });
-    const result = await startDockerLauncher(cockpit, service, 'mini-pc.local');
-    assert.equal(result.created, false);
-    // Should call start, not rm/run
-    assert.ok(calls.some(args => args[1] === 'start'));
-    assert.equal(calls.some(args => args[1] === 'rm'), false);
-    assert.equal(calls.some(args => args[1] === 'run'), false);
+test('a new container that exits during startup is reported with its logs, then removed', async () => {
+    const service = buildDockerService({ ...BASE, id: 'crashes' });
+    const { cockpit, calls, current } = fakeDocker({ becomeRunning: false });
+    await assert.rejects(
+        startDockerLauncher(cockpit, service, 'mini-pc.local'),
+        /Docker container exited after creation: started \| fatal: missing config/
+    );
+    assert.equal(current.state, 'missing');
+    const logsCall = calls.findIndex(args => args[0] === 'bash' && args[4].includes('docker logs'));
+    const removeCall = calls.findIndex(args => args[1] === 'rm');
+    assert.ok(logsCall !== -1 && logsCall < removeCall, 'logs must be read before the container is removed');
 });
 
 test('removeDockerLauncher removes existing container', async () => {

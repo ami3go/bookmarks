@@ -131,6 +131,18 @@ export function normalizeImportedConfiguration(value, hostname) {
         return normalizeBookmarkImport(service, index, hostname);
     });
 
+    // Edit, delete, launcher units and runtime state all look services up by
+    // id. Launcher ids are compared after cleanLauncherId, which can map two
+    // distinct ids (web.ui and web_ui) onto the same unit name.
+    const firstIndexById = new Map();
+    services.forEach((service, index) => {
+        if (!service.id)
+            return;
+        if (firstIndexById.has(service.id))
+            throw new Error(`Bookmarks ${firstIndexById.get(service.id) + 1} and ${index + 1} have the same id "${service.id}". Each bookmark needs a unique id.`);
+        firstIndexById.set(service.id, index);
+    });
+
     const normalized = {
         ...config,
         schemaVersion: CURRENT_CONFIG_SCHEMA_VERSION,

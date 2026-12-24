@@ -5,14 +5,17 @@ import { Modal, ModalBody, ModalFooter, ModalHeader } from '@patternfly/react-co
 
 import { useAdminPermission } from './app-providers.jsx';
 import { normalizeApplicationLauncher } from './application-launcher.js';
+import { findBookmarkIndex } from './bookmarks.js';
 import { modifyConfiguration, readConfiguration } from './cockpit-config.js';
 import { LauncherEditorDialog } from './launcher-editor-dialog.jsx';
 import { LauncherOutputDialog } from './launcher-output-dialog.jsx';
+import { cockpitMessage } from './launcher-runtime.js';
 import {
     isLauncherService,
     launcherStates,
     readServiceOutput,
     serviceKind,
+    stopAndRemoveService,
     stopService,
 } from './service-runtime.js';
 import { normalizeTerminalLauncher, terminalProviderLabel } from './terminal-launcher.js';
@@ -28,14 +31,6 @@ function launcherTypeLabel(service) {
     if (serviceKind(service) === 'terminal')
         return terminalProviderLabel(normalizeTerminalLauncher(service.gottyLauncher).provider);
     return 'Application';
-}
-
-function messageFor(error) {
-    try {
-        return window.cockpit?.message ? window.cockpit.message(error) : String(error?.message || error || 'Unknown error');
-    } catch (_) {
-        return String(error?.message || error || 'Unknown error');
-    }
 }
 
 export function TerminalLauncherManager({ visible = true, onOpenChange }) {
@@ -55,7 +50,13 @@ export function TerminalLauncherManager({ visible = true, onOpenChange }) {
             setOpen(false);
     }, [allowed]);
 
-    useEffect(() => onOpenChange?.(open), [open, onOpenChange]);
+    // Also report "closed" on unmount: the manager disappears with the edit
+    // toolbar, and a stale "open" would keep the dashboard shortcuts and the
+    // edit-mode timeout disabled.
+    useEffect(() => {
+        onOpenChange?.(open);
+        return () => onOpenChange?.(false);
+    }, [open, onOpenChange]);
 
     const refresh = async () => {
         const config = await readConfiguration();
@@ -80,7 +81,7 @@ export function TerminalLauncherManager({ visible = true, onOpenChange }) {
         try {
             await refresh();
         } catch (error) {
-            setNotice(`Could not load applications: ${messageFor(error)}`);
+            setNotice(`Could not load applications: ${cockpitMessage(error)}`);
         }
         setOpen(true);
     };
@@ -93,7 +94,7 @@ export function TerminalLauncherManager({ visible = true, onOpenChange }) {
             await refresh();
             setNotice(`${service.name || 'Launcher'} stopped.`);
         } catch (error) {
-            setNotice(`Could not stop ${service.name || 'launcher'}: ${messageFor(error)}`);
+            setNotice(`Could not stop ${service.name || 'launcher'}: ${cockpitMessage(error)}`);
         } finally {
             setSaving(false);
         }
@@ -105,7 +106,7 @@ export function TerminalLauncherManager({ visible = true, onOpenChange }) {
         try {
             setOutput(await readServiceOutput(service));
         } catch (error) {
-            setOutput(`Could not read output: ${messageFor(error)}`);
+            setOutput(`Could not read output: ${cockpitMessage(error)}`);
         } finally {
             setOutputLoading(false);
         }
@@ -119,21 +120,26 @@ export function TerminalLauncherManager({ visible = true, onOpenChange }) {
         let deleteAnyway = false;
         try {
             try {
-                await stopService(service);
+                await stopAndRemoveService(service);
             } catch (error) {
-                deleteAnyway = window.confirm(`Could not stop ${service.name || 'launcher'}: ${messageFor(error)}\n\nDelete the bookmark anyway? The process may remain running.`);
+                deleteAnyway = window.confirm(`Could not stop ${service.name || 'launcher'}: ${cockpitMessage(error)}\n\nDelete the bookmark anyway? The process may remain running.`);
                 if (!deleteAnyway)
                     return;
             }
 
-            await modifyConfiguration(current => ({
-                ...current,
-                services: current.services.filter(item => item.id !== service.id),
-            }), `Deleted ${service.name || 'launcher'}`);
+            await modifyConfiguration(current => {
+                const index = findBookmarkIndex(current.services, { service });
+                if (index === -1)
+                    throw new Error('This launcher changed or was removed. Reload and try again.');
+                return {
+                    ...current,
+                    services: current.services.filter((_, serviceIndex) => serviceIndex !== index),
+                };
+            }, `Deleted ${service.name || 'launcher'}`);
             await refresh();
             setNotice(deleteAnyway ? 'Launcher bookmark deleted; the process may still be running.' : 'Launcher deleted.');
         } catch (error) {
-            setNotice(`Could not delete launcher: ${messageFor(error)}`);
+            setNotice(`Could not delete launcher: ${cockpitMessage(error)}`);
         } finally {
             setSaving(false);
         }
@@ -179,7 +185,7 @@ export function TerminalLauncherManager({ visible = true, onOpenChange }) {
                     )}
                 </ModalBody>
                 <ModalFooter>
-                    <Button variant="secondary" onClick={() => refresh().catch(error => setNotice(messageFor(error)))} isDisabled={saving}>Refresh</Button>
+                    <Button variant="secondary" onClick={() => refresh().catch(error => setNotice(cockpitMessage(error)))} isDisabled={saving}>Refresh</Button>
                     <Button variant="link" onClick={() => setOpen(false)} isDisabled={saving}>Close</Button>
                 </ModalFooter>
             </Modal>

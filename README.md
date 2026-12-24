@@ -91,7 +91,7 @@ Every installation requires:
 - administrator or `sudo` access for system-wide installation
 - a modern browser
 
-Prebuilt releases and Debian packages do **not** require Node.js on the target host. Source builds require Node.js 18+, npm, and GNU Make. Service discovery additionally needs `ss` from `iproute2`.
+Prebuilt releases and Debian packages do **not** require Node.js on the target host. Source builds require Node.js 22.22.2+ (or 24.15+), npm, and GNU Make; the test toolchain (jsdom) does not support older releases. Service discovery additionally needs `ss` from `iproute2`.
 
 ### Debian/Ubuntu package
 

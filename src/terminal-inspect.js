@@ -51,7 +51,7 @@ if [ "$provider" = gotty ]; then
                 auth=1
                 i=$((i + 1))
                 ;;
-            --credential=*|-credential=*|-c=*|-c?*) auth=1 ;;
+            --credential=*|-credential=*|-c=*) auth=1 ;;
             --path|-path|-m)
                 i=$((i + 1))
                 [ "$i" -lt "\${#argv[@]}" ] && path="$(normalize_path "\${argv[$i]}")"
@@ -92,11 +92,11 @@ elif [ "$provider" = ttyd ]; then
                 [ "$i" -lt "\${#argv[@]}" ] && path="$(normalize_path "\${argv[$i]}")"
                 ;;
             --base-path=*) path="$(normalize_path "\${arg#*=}")" ;;
-            --port|--interface|--uid|--gid|--signal|--cwd|--terminal-type|--client-option|--ping-interval|--ssl-cert|--ssl-key|--ssl-ca|--max-clients|--debug|--url-arg|--ipv6|--font)
+            --port|--interface|--socket-owner|--uid|--gid|--signal|--cwd|--terminal-type|--client-option|--ping-interval|--ssl-cert|--ssl-key|--ssl-ca|--max-clients|--debug|--index|--srv-buf-size|--font)
                 i=$((i + 1))
                 ;;
-            --port=*|--interface=*|--uid=*|--gid=*|--signal=*|--cwd=*|--terminal-type=*|--client-option=*|--ping-interval=*|--ssl-cert=*|--ssl-key=*|--ssl-ca=*|--max-clients=*|--debug=*|--url-arg=*|--ipv6=*|--font=*) ;;
-            --browser|--once|--exit-no-conn|--ipv6-only) ;;
+            --port=*|--interface=*|--socket-owner=*|--uid=*|--gid=*|--signal=*|--cwd=*|--terminal-type=*|--client-option=*|--ping-interval=*|--ssl-cert=*|--ssl-key=*|--ssl-ca=*|--max-clients=*|--debug=*|--index=*|--srv-buf-size=*|--font=*) ;;
+            --browser|--once|--exit-no-conn|--ipv6|--ipv6-only|--url-arg|--check-origin|--version|--help) ;;
             --*) unknown=1 ;;
             -*)
                 short="\${arg#-}"
@@ -107,7 +107,7 @@ elif [ "$provider" = ttyd ]; then
                         S) tls=1 ;;
                         W) write=1 ;;
                         R) readonly=1 ;;
-                        B|o|q|6) ;;
+                        B|o|q|6|a|O|v|h) ;;
                         c)
                             auth=1
                             if [ -z "$short" ]; then i=$((i + 1)); fi

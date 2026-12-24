@@ -1,3 +1,5 @@
+import { errorMessage } from './launcher-runtime.js';
+
 export function socketTarget(url) {
     try {
         const parsed = new URL(String(url || ''));
@@ -15,16 +17,8 @@ export function socketTarget(url) {
     }
 }
 
-function messageFor(cockpit, error) {
-    try {
-        return cockpit?.message ? cockpit.message(error) : String(error || '');
-    } catch (_) {
-        return String(error || '');
-    }
-}
-
 function missingProbeTool(cockpit, error) {
-    return /(?:not found|no such file|enoent)/i.test(messageFor(cockpit, error));
+    return /(?:not found|no such file|enoent)/i.test(errorMessage(cockpit, error));
 }
 
 export async function probeEndpoint(cockpit, endpoint) {

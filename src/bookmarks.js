@@ -210,7 +210,7 @@ export function normalizeConfig(config) {
     return {
         ...config,
         title: String(config.title || DEFAULT_CONFIG.title),
-        subtitle: String(config.subtitle || DEFAULT_CONFIG.subtitle),
+        subtitle: String(config.subtitle ?? DEFAULT_CONFIG.subtitle),
         eyebrow: String(config.eyebrow ?? DEFAULT_CONFIG.eyebrow),
         showEyebrow: config.showEyebrow !== false,
         showHeader: config.showHeader !== false,
@@ -481,23 +481,4 @@ export function restoreHistoryEntry(current, entry) {
         ...entry.config,
         history: Array.isArray(current.history) ? current.history : [],
     });
-}
-
-export function normalizeImportedConfig(value, hostname) {
-    const normalized = normalizeConfig(value);
-    const services = normalized.services.map((service, index) => {
-        if (!service || typeof service !== 'object')
-            throw new Error(`Bookmark ${index + 1} must be an object.`);
-        const draft = editableBookmark(service);
-        const errors = validateBookmark(draft, hostname);
-        if (Object.keys(errors).length)
-            throw new Error(`Bookmark ${index + 1}: ${Object.values(errors)[0]}`);
-        return storedBookmark(draft, service);
-    });
-    return {
-        ...normalized,
-        groupOrder: normalizeGroupOrder(services, normalized.groupOrder),
-        services,
-        history: [],
-    };
 }

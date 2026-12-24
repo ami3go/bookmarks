@@ -268,17 +268,62 @@ export function dockerPublishSpec(port, bindAddress) {
     return `${host}:${port.host}:${port.container}${suffix}`;
 }
 
-export function buildDockerRunArguments(service) {
+export const DOCKER_CONFIG_LABEL = 'io.github.ami3go.cockpit-bookmarks.config';
+
+// 64-bit string hash (cyrb53 construction). It only detects configuration
+// changes; it is not a security boundary.
+function stringFingerprint(text) {
+    let h1 = 0xdeadbeef;
+    let h2 = 0x41c6ce57;
+    for (let index = 0; index < text.length; index += 1) {
+        const code = text.charCodeAt(index);
+        h1 = Math.imul(h1 ^ code, 2654435761);
+        h2 = Math.imul(h2 ^ code, 1597334677);
+    }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    return `${(h2 >>> 0).toString(16).padStart(8, '0')}${(h1 >>> 0).toString(16).padStart(8, '0')}`;
+}
+
+function dockerRunSpec(service) {
     const launcher = normalizeDockerLauncher(service?.dockerLauncher);
-    const args = ['docker', 'run', '--detach', '--name', dockerContainerName(service)];
+    const options = ['--detach', '--name', dockerContainerName(service)];
     for (const port of launcher.ports)
-        args.push('--publish', dockerPublishSpec(port, launcher.bindAddress));
+        options.push('--publish', dockerPublishSpec(port, launcher.bindAddress));
     for (const volume of launcher.volumes)
-        args.push('--volume', volume);
+        options.push('--volume', volume);
     for (const entry of launcher.environment)
-        args.push('--env', entry);
-    args.push(launcher.image, ...launcher.command);
-    return args;
+        options.push('--env', entry);
+    return { options, workload: [launcher.image, ...launcher.command] };
+}
+
+// Fingerprint of everything passed to `docker run`. It is stored as a
+// container label so that an existing container created from a different
+// configuration is recreated instead of being started with stale settings.
+export function dockerConfigFingerprint(service) {
+    const { options, workload } = dockerRunSpec(service);
+    return stringFingerprint(JSON.stringify([...options, ...workload]));
+}
+
+export function buildDockerRunArguments(service) {
+    const { options, workload } = dockerRunSpec(service);
+    return [
+        'docker', 'run', ...options,
+        '--label', `${DOCKER_CONFIG_LABEL}=${dockerConfigFingerprint(service)}`,
+        ...workload,
+    ];
+}
+
+async function dockerContainerFingerprint(cockpit, containerName) {
+    try {
+        const output = await cockpit.spawn(
+            ['docker', 'inspect', '--format', `{{index .Config.Labels "${DOCKER_CONFIG_LABEL}"}}`, containerName],
+            { err: 'ignore' }
+        );
+        return cleanLauncherText(output);
+    } catch (_) {
+        return '';
+    }
 }
 
 export async function dockerContainerState(cockpit, containerName) {
@@ -300,71 +345,6 @@ function stateIsRunning(state) {
     return state === 'running' || state === 'paused' || state === 'restarting';
 }
 
-export function dockerContainerConfigMatches(inspectOutput, launcher) {
-    if (!inspectOutput || typeof inspectOutput !== 'string')
-        return null;
-
-    const lines = inspectOutput.trim().split('\n');
-    if (lines.length < 1)
-        return null;
-
-    // First line should be: image\tportBindings
-    const firstLine = lines[0];
-    const tabPos = firstLine.indexOf('\t');
-    if (tabPos === -1)
-        return null;
-
-    const image = firstLine.substring(0, tabPos);
-    const portBindingsJson = firstLine.substring(tabPos + 1);
-
-    // Check image
-    if (image !== launcher.image)
-        return false;
-
-    // Parse port bindings
-    let portBindings;
-    try {
-        portBindings = JSON.parse(portBindingsJson);
-    } catch (e) {
-        return null; // Cannot parse, unknown state
-    }
-
-    // Create a set of expected ports from the launcher
-    const expectedPorts = new Set();
-    for (const port of launcher.ports) {
-        const key = `${port.container}/${port.protocol}`;
-        expectedPorts.add(key);
-    }
-
-    // Check that all expected ports are present and match
-    for (const [containerPortProtocol, bindings] of Object.entries(portBindings)) {
-        if (!expectedPorts.has(containerPortProtocol))
-            return false; // Unexpected port binding
-
-        // For each expected port, check that the first binding matches
-        const expectedBinding = bindings[0];
-        if (!expectedBinding || !expectedBinding.HostPort)
-            return false;
-
-        // Find the corresponding launcher port
-        const launcherPort = launcher.ports.find(p => 
-            p.container === parseInt(containerPortProtocol.split('/')[0]) && 
-            p.protocol === containerPortProtocol.split('/')[1]
-        );
-
-        if (!launcherPort || expectedBinding.HostPort !== String(launcherPort.host))
-            return false;
-    }
-
-    // Check that there are no extra ports in the bindings
-    const actualPorts = new Set(Object.keys(portBindings));
-    if (actualPorts.size !== expectedPorts.size)
-        return false;
-
-    return true;
-}
-
-
 async function waitForDockerState(cockpit, containerName, timeoutSeconds, sleepFn = sleep) {
     const attempts = Math.max(1, Math.ceil(timeoutSeconds * 2));
     let state = 'missing';
@@ -378,15 +358,34 @@ async function waitForDockerState(cockpit, containerName, timeoutSeconds, sleepF
     return state;
 }
 
-export async function readDockerLogs(cockpit, service, lines = 200) {
+// The last `maxBytes` bytes of UTF-8 text, starting at a character boundary.
+function lastBytes(text, maxBytes) {
+    const value = String(text || '');
+    const bytes = new TextEncoder().encode(value);
+    if (bytes.length <= maxBytes)
+        return value;
+    let start = bytes.length - maxBytes;
+    while (start < bytes.length && (bytes[start] & 0xc0) === 0x80)
+        start += 1;
+    return new TextDecoder().decode(bytes.subarray(start));
+}
+
+// The last `lines` log lines, capped at `maxBytes` like systemd launcher
+// output, so a chatty container cannot flood the output dialog. `tail -c`
+// keeps the transfer small, but not every tail honours it on a pipe (the
+// Ubuntu 26.04 runner's returned more), so the cap is enforced here too.
+export async function readDockerLogs(cockpit, service, lines = 200, maxBytes = 65536) {
     const containerName = dockerContainerName(service);
     if (!cockpit?.spawn || !containerName)
         return '';
+    const limit = Math.max(1, maxBytes);
     try {
-        return await cockpit.spawn(
-            ['docker', 'logs', '--tail', String(lines), containerName],
-            { err: 'out' }
-        );
+        const output = await cockpit.spawn([
+            'bash', '--noprofile', '--norc', '-c',
+            'set -o pipefail; docker logs --tail "$1" "$2" 2>&1 | tail -c "$3"',
+            '_', String(Math.max(1, lines)), containerName, String(limit),
+        ], { err: 'out' });
+        return lastBytes(output, limit);
     } catch (_) {
         return '';
     }
@@ -456,33 +455,21 @@ export async function startDockerLauncher(cockpit, service, hostname = '') {
     let state = await dockerContainerState(cockpit, containerName);
     let created = false;
 
+    // A container created from a different configuration (or by a release
+    // that did not label containers) would keep its old bind address, volumes,
+    // environment and command, so replace it instead of reusing it.
+    if (state !== 'missing' && await dockerContainerFingerprint(cockpit, containerName) !== dockerConfigFingerprint(service)) {
+        try {
+            await cockpit.spawn(['docker', 'rm', '-f', containerName], { err: 'message' });
+        } catch (error) {
+            throw new Error(`Could not replace the outdated Docker container "${containerName}": ${String(error?.message || error || 'unknown error')}`);
+        }
+        state = 'missing';
+    }
+
     if (stateIsRunning(state)) {
         await scheduleDockerAutoStop(cockpit, service, launcher);
         return { reused: true, created: false, url: rewriteDockerUrl(service, hostname) };
-    }
-
-    // Handle existing container that is not running
-    if (state !== 'missing') {
-        // Check if the container configuration matches the current launcher
-        try {
-            const inspectOutput = await cockpit.spawn(
-                ['docker', 'inspect', '--format', '{{.Config.Image}}\t{{json .HostConfig.PortBindings}}', containerName],
-                { err: 'ignore' }
-            );
-
-            const configMatches = dockerContainerConfigMatches(inspectOutput, launcher);
-
-            if (configMatches === false) {
-                // Configuration doesn't match, remove the container and recreate it
-                await cockpit.spawn(['docker', 'rm', '-f', containerName], { err: 'ignore' });
-                state = 'missing';
-            } else if (configMatches === null) {
-                // Cannot determine config match, proceed with start (best effort)
-                // This is a fallback for when inspect output is malformed
-            }
-        } catch (e) {
-            // If inspect fails, proceed with normal start behavior
-        }
     }
 
     if (state === 'missing') {
@@ -510,6 +497,9 @@ export async function startDockerLauncher(cockpit, service, hostname = '') {
 
     state = await waitForDockerState(cockpit, containerName, launcher.startupTimeoutSeconds);
     if (state === 'exited' || state === 'dead' || state === 'missing') {
+        // Read the logs first: they explain the failure and disappear with
+        // the container.
+        const logs = String(await readDockerLogs(cockpit, service, 40) || '').trim().split(/\r?\n/).slice(-6).join(' | ');
         // If we just created a container and it failed to stay running, remove it
         if (created) {
             try {
@@ -518,7 +508,6 @@ export async function startDockerLauncher(cockpit, service, hostname = '') {
                 // Best effort - ignore errors when removing the failed container
             }
         }
-        const logs = String(await readDockerLogs(cockpit, service, 40) || '').trim().split(/\r?\n/).slice(-6).join(' | ');
         throw new Error(`Docker container ${created ? 'exited after creation' : 'did not stay running'}${logs ? `: ${logs}` : '.'}`);
     }
 

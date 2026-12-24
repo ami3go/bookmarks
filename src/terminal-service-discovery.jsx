@@ -50,8 +50,10 @@ export function ServiceDiscovery({ visible = true, onOpenChange, inline = false 
         [candidates]
     );
 
+    // Also report "closed" on unmount (see TerminalLauncherManager).
     useEffect(() => {
         onOpenChange?.(open);
+        return () => onOpenChange?.(false);
     }, [open, onOpenChange]);
 
     useEffect(() => {

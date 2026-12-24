@@ -5,7 +5,7 @@
   "description": "Cockpit plugin for bookmarks to services hosted on the same machine",
   "type": "module",
   "engines": {
-    "node": ">=18"
+    "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
   },
   "scripts": {
     "build": "node build.js",

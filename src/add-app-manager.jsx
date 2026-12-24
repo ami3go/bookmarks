@@ -32,20 +32,13 @@ import {
     findAvailableGoTTYLauncherPort,
 } from './gotty-launcher-ports.js';
 import { ApplicationLauncherFields, TerminalLauncherFields } from './launcher-form-fields.jsx';
+import { cockpitMessage } from './launcher-runtime.js';
 import {
     buildLauncherService,
     defaultBinaryForProvider,
     normalizeTerminalProvider,
     validateLauncherDraft,
 } from './terminal-launcher.js';
-
-function messageFor(error) {
-    try {
-        return window.cockpit?.message ? window.cockpit.message(error) : String(error?.message || error || 'Unknown error');
-    } catch (_) {
-        return String(error?.message || error || 'Unknown error');
-    }
-}
 
 export function AddAppManager({ isOpen = false, onClose, onSaved }) {
     const [appType, setAppType] = useState(APP_TYPE_CUSTOM);
@@ -95,7 +88,7 @@ export function AddAppManager({ isOpen = false, onClose, onSaved }) {
             setDraft(createAddAppDraft(type, port));
         } catch (error) {
             if (sequence === allocationSequence.current)
-                setNotice(`Could not prepare ${addAppTypeLabel(type)} defaults: ${messageFor(error)}`);
+                setNotice(`Could not prepare ${addAppTypeLabel(type)} defaults: ${cockpitMessage(error)}`);
         } finally {
             if (sequence === allocationSequence.current)
                 setAllocatingPort(false);
@@ -166,7 +159,7 @@ export function AddAppManager({ isOpen = false, onClose, onSaved }) {
             onSaved?.(service);
             onClose?.();
         } catch (error) {
-            setNotice(`Could not add application: ${messageFor(error)}`);
+            setNotice(`Could not add application: ${cockpitMessage(error)}`);
         } finally {
             setSaving(false);
         }

@@ -18,7 +18,7 @@ import {
     startTerminalLauncher,
     stopTerminalLauncher,
 } from './terminal-launcher.js';
-import { DOCKER_LAUNCHER_TYPE, dockerContainerName, startDockerLauncher, stopDockerLauncher, readDockerLogs } from './docker-launcher.js';
+import { DOCKER_LAUNCHER_TYPE, dockerContainerName, removeDockerLauncher, startDockerLauncher, stopDockerLauncher, readDockerLogs } from './docker-launcher.js';
 
 export const SERVICE_KIND_BOOKMARK = 'bookmark';
 export const SERVICE_KIND_TERMINAL = 'terminal';
@@ -139,6 +139,28 @@ async function openApplication(service, cockpit, hostname, openWindow, startAppl
     }
 }
 
+async function openDocker(service, cockpit, hostname, openWindow, startDocker) {
+    const tab = openPendingTab(
+        openWindow,
+        'Starting container…',
+        'Starting the configured Docker container on the Cockpit host.'
+    );
+    if (!tab)
+        return null;
+
+    try {
+        const result = await startDocker(cockpit, service, hostname);
+        emitLauncherStateChanged(service);
+        if (!tab.closed)
+            tab.location.replace(result.url);
+        return tab;
+    } catch (error) {
+        emitLauncherStateChanged(service);
+        writePendingTab(tab, 'Could not start container', errorMessage(cockpit, error));
+        return tab;
+    }
+}
+
 export function openService(service, {
     cockpit = window.cockpit,
     hostname = window.location.hostname,
@@ -146,12 +168,15 @@ export function openService(service, {
     startTerminal = startTerminalLauncher,
     startApplication = startApplicationLauncher,
     startAoE = startAgentOfEmpires,
+    startDocker = startDockerLauncher,
 } = {}) {
     const kind = serviceKind(service);
     if (kind === SERVICE_KIND_TERMINAL)
         return openTerminal(service, cockpit, hostname, openWindow, startTerminal);
     if (kind === SERVICE_KIND_APPLICATION)
         return openApplication(service, cockpit, hostname, openWindow, startApplication, startAoE);
+    if (kind === SERVICE_KIND_DOCKER)
+        return openDocker(service, cockpit, hostname, openWindow, startDocker);
 
     const url = service?.resolvedUrl || expandUrl(service?.url, hostname);
     if (service?.openMode === 'same-tab')
@@ -177,6 +202,15 @@ export async function stopService(service, cockpit = window.cockpit) {
     return undefined;
 }
 
+// For a launcher that is being deleted: stop it, then remove what it leaves
+// behind. A Docker container would otherwise stay in `docker ps -a` with its
+// volumes, environment and port bindings.
+export async function stopAndRemoveService(service, cockpit = window.cockpit) {
+    await stopService(service, cockpit);
+    if (serviceKind(service) === SERVICE_KIND_DOCKER)
+        await removeDockerLauncher(cockpit, service);
+}
+
 export async function restartService(service, {
     cockpit = window.cockpit,
     hostname = window.location.hostname,
@@ -196,10 +230,12 @@ export async function restartService(service, {
     return result;
 }
 
+const DOCKER_OUTPUT_LINES = 1000;
+
 export async function readServiceOutput(service, cockpit = window.cockpit, maxBytes = 65536) {
     const kind = serviceKind(service);
     if (kind === SERVICE_KIND_DOCKER)
-        return readDockerLogs(cockpit, service, maxBytes);
+        return readDockerLogs(cockpit, service, DOCKER_OUTPUT_LINES, maxBytes);
 
     const unit = serviceUnitName(service);
     if (!unit)

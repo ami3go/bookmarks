@@ -24,8 +24,9 @@ import {
 import { runtimeFreeService, serviceSelectionKey } from './bookmark-ui.js';
 import { modifyConfiguration } from './cockpit-config.js';
 import { normalizeImportedConfiguration } from './import-config.js';
+import { cockpitMessage } from './launcher-runtime.js';
 import { applyPageSettings } from './page-settings.js';
-import { isLauncherService, openService as openConfiguredService, stopService } from './service-runtime.js';
+import { isLauncherService, openService as openConfiguredService, stopAndRemoveService, stopService } from './service-runtime.js';
 import { TERMINAL_LAUNCHER_TYPE } from './terminal-launcher.js';
 import { useDashboardKeyboard, useEditModeTimeout } from './use-dashboard-shortcuts.js';
 
@@ -37,12 +38,27 @@ function launcherEditorType(service) {
     return null;
 }
 
-function cockpitMessage(error) {
-    try {
-        return window.cockpit?.message ? window.cockpit.message(error) : String(error?.message || error || 'Unknown error');
-    } catch (_) {
-        return String(error?.message || error || 'Unknown error');
-    }
+function launcherSettings(service) {
+    return JSON.stringify([
+        service.type,
+        service.integration,
+        service.gottyLauncher,
+        service.applicationLauncher,
+        service.dockerLauncher,
+    ]);
+}
+
+// Launchers that a replacement configuration removes or redefines. Their
+// processes must be stopped first: otherwise they keep running with old
+// settings, or with no card left to stop them. Cosmetic edits do not count.
+function launchersToStop(currentServices, nextServices) {
+    const next = new Map(
+        (nextServices || [])
+            .filter(service => isLauncherService(service) && service.id)
+            .map(service => [service.id, launcherSettings(service)])
+    );
+    return (currentServices || []).filter(service =>
+        isLauncherService(service) && service.id && next.get(service.id) !== launcherSettings(service));
 }
 
 export function useBookmarkManagement({ config, configError, configMissing, canEdit, view, pageSettings }) {
@@ -156,7 +172,7 @@ export function useBookmarkManagement({ config, configError, configMissing, canE
                         ? `${successText} ${trimmed} oldest history entr${trimmed === 1 ? 'y was' : 'ies were'} removed to keep the configuration below ${MAX_CONFIG_SIZE.toLocaleString()} bytes.`
                         : successText,
                 });
-                onSuccess?.();
+                onSuccess?.(result);
             })
             .catch(error => {
                 setSaving(false);
@@ -269,7 +285,7 @@ export function useBookmarkManagement({ config, configError, configMissing, canE
         try {
             if (isLauncherService(deleteTarget.service) && !force) {
                 try {
-                    await stopService(deleteTarget.service);
+                    await stopAndRemoveService(deleteTarget.service);
                 } catch (stopError) {
                     const text = `Could not stop ${deleteTarget.service.name || 'launcher'} before deleting it: ${cockpitMessage(stopError)}. You can retry, or explicitly choose Delete anyway.`;
                     setNotice({ variant: 'danger', text });
@@ -436,13 +452,16 @@ export function useBookmarkManagement({ config, configError, configMissing, canE
 
     const submitSettings = event => {
         event.preventDefault();
-        const nextSettings = applyPageSettings(config, settingsDraft);
-        if (!String(nextSettings.title || '').trim()) {
+        // Check the draft itself: applyPageSettings already substitutes the
+        // default title for an empty one.
+        if (!String(settingsDraft.title || '').trim()) {
             pageSettings.setError('Title is required.');
             return;
         }
 
-        modifyConfig(current => applyPageSettings(current, settingsDraft), 'Page settings updated.', () => pageSettings.close(), 'Updated page settings', 'settings');
+        // commit() keeps the saved settings on screen until the file watch
+        // delivers the new configuration.
+        modifyConfig(current => applyPageSettings(current, settingsDraft), 'Page settings updated.', saved => pageSettings.commit(saved), 'Updated page settings', 'settings');
     };
 
     const exportConfig = () => {
@@ -477,18 +496,41 @@ export function useBookmarkManagement({ config, configError, configMissing, canE
         }
     };
 
-    const confirmImport = () => {
+    // Returns a warning for launchers that could not be stopped, or ''.
+    const stopReplacedLaunchers = async nextServices => {
+        const services = launchersToStop(config.services, nextServices);
+        if (!services.length)
+            return '';
+
+        setSaving(true);
+        const failures = [];
+        for (const service of services) {
+            try {
+                await stopService(service);
+            } catch (error) {
+                failures.push(`${service.name || 'Launcher'} (${cockpitMessage(error)})`);
+            }
+        }
+        return failures.length
+            ? `Could not stop ${failures.join(', ')}. ${failures.length === 1 ? 'It' : 'They'} may still be running.`
+            : '';
+    };
+
+    const confirmImport = async () => {
         if (!importCandidate || !editMode)
             return;
 
+        const stopWarning = await stopReplacedLaunchers(importCandidate.services);
         modifyConfig(current => ({
-            ...importCandidate.config,
+            ...importCandidate,
             history: current.history,
-        }), `Imported ${importCandidate.config.services.length} bookmarks.`, () => {
+        }), `Imported ${importCandidate.services.length} bookmarks.`, () => {
             setImportCandidate(null);
             setQuery('');
             setGroupFilter('all');
             setSelectedBookmark(null);
+            if (stopWarning)
+                setNotice({ variant: 'warning', text: `Imported ${importCandidate.services.length} bookmarks. ${stopWarning}` });
         }, 'Imported configuration', 'import');
     };
 
@@ -497,12 +539,16 @@ export function useBookmarkManagement({ config, configError, configMissing, canE
         setHistoryOpen(true);
     };
 
-    const restoreHistory = entry => {
+    const restoreHistory = async entry => {
         if (!editMode)
             return;
+
+        const stopWarning = await stopReplacedLaunchers(entry?.config?.services);
         modifyConfig(current => restoreHistoryEntry(current, entry), 'Configuration restored.', () => {
             setHistoryOpen(false);
             setSelectedBookmark(null);
+            if (stopWarning)
+                setNotice({ variant: 'warning', text: `Configuration restored. ${stopWarning}` });
         }, 'Restored history snapshot', 'history');
     };
 

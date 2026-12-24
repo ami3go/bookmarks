@@ -13,6 +13,7 @@ import {
     extractApplicationUrl,
     parseApplicationArguments,
     rewriteApplicationUrl,
+    startApplicationLauncher,
     validateApplicationDraft,
     waitForApplicationUrl,
 } from '../src/application-launcher.js';
@@ -119,6 +120,56 @@ test('recovers a startup URL pushed out of the tail by a noisy launcher', async 
         await waitForApplicationUrl(cockpit, service, 'mini-pc.local'),
         'http://192.168.31.198:47302/?token=abc123'
     );
+});
+
+function journalCockpit({ unitActive = () => true, runLog = () => '' } = {}) {
+    const commands = [];
+    const cockpit = {
+        commands,
+        spawn: async args => {
+            commands.push(args[0]);
+            if (args[0] === 'id')
+                return '1000\n';
+            if (args[0] === 'head' || args[0] === 'tail')
+                return runLog();
+            if (args[0] === 'journalctl')
+                return 'Listening on http://127.0.0.1:47300/?token=old-run\n';
+            if (args[0] === 'systemctl' && args.includes('is-active')) {
+                if (unitActive())
+                    return '';
+                throw new Error('inactive');
+            }
+            if (args[0] === 'systemd-run') {
+                cockpit.started = true;
+                return '';
+            }
+            if (args[0] === 'bash')
+                return '/usr/bin/example\n';
+            return '';
+        },
+    };
+    return cockpit;
+}
+
+test('a fresh start waits for its own URL instead of an earlier run\'s URL in the journal', async () => {
+    let logReads = 0;
+    const cockpit = journalCockpit({
+        unitActive: () => Boolean(cockpit.started),
+        // The new run log stays empty for the first polls, as right after systemd-run.
+        runLog: () => (cockpit.started && ++logReads > 4 ? 'Listening on http://127.0.0.1:47300/?token=new-run\n' : ''),
+    });
+    const service = buildApplicationService({ ...BASE, startupTimeoutSeconds: '5' });
+
+    const result = await startApplicationLauncher(cockpit, service, 'mini-pc.local');
+    assert.equal(result.url, 'http://mini-pc.local:47300/?token=new-run');
+    assert.equal(cockpit.commands.includes('journalctl'), false);
+});
+
+test('reusing a unit started by an older release still reads its URL from the journal', async () => {
+    const cockpit = journalCockpit();
+    const service = buildApplicationService(BASE);
+    assert.equal(await waitForApplicationUrl(cockpit, service, 'mini-pc.local'), 'http://mini-pc.local:47300/?token=old-run');
+    assert.equal(await waitForApplicationUrl(cockpit, service, 'mini-pc.local', { journalFallback: false }), null);
 });
 
 test('validates web launcher parameters including no-timeout mode', () => {

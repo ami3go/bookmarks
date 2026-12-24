@@ -5,6 +5,8 @@ import {
     buildTransientUnitArguments,
     cleanLauncherId,
     cleanLauncherText,
+    cockpitMessage,
+    errorMessage,
     formatArgumentLines,
     parseArgumentLines,
     probeAddress,
@@ -100,4 +102,22 @@ test('fails with the searched PATH when a bare executable is missing', async () 
 
 test('fails clearly when Cockpit command execution is unavailable', async () => {
     await assert.rejects(resolveExecutablePath(null, 'aoe'), /Cockpit command execution is unavailable/);
+});
+
+test('cockpitMessage uses the page Cockpit instance and falls back to the error text', () => {
+    const originalWindow = globalThis.window;
+    try {
+        globalThis.window = { cockpit: { message: error => `cockpit: ${error.problem}` } };
+        assert.equal(cockpitMessage({ problem: 'not-found' }), 'cockpit: not-found');
+        assert.equal(cockpitMessage({ problem: 'not-found' }), errorMessage(globalThis.window.cockpit, { problem: 'not-found' }));
+
+        delete globalThis.window;
+        assert.equal(cockpitMessage(new Error('spawn failed')), 'spawn failed');
+        assert.equal(cockpitMessage(undefined), 'Unknown error');
+    } finally {
+        if (originalWindow === undefined)
+            delete globalThis.window;
+        else
+            globalThis.window = originalWindow;
+    }
 });

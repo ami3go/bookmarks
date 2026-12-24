@@ -52,7 +52,7 @@ if (!dom.window.matchMedia) {
     });
 }
 
-const { cleanup, fireEvent, render, screen, waitFor } = await import('@testing-library/react');
+const { act, cleanup, fireEvent, render, screen, waitFor } = await import('@testing-library/react');
 const { DashboardHeader } = await import('../src/dashboard-header.jsx');
 const { ServiceCard } = await import('../src/service-card.jsx');
 const { useBookmarkManagement } = await import('../src/use-bookmark-management.js');
@@ -375,4 +375,475 @@ test('a configuration read failure shows an explicit error state instead of the 
     } finally {
         cleanup();
     }
+});
+
+// Regressions from the 2026-12-24 code review (#98–#120).
+
+const reviewView = { hostname: 'mini-pc.local', query: '', setQuery() {}, groupFilter: 'all', setGroupFilter() {}, groups: [], setDragSource() {} };
+const reviewPageSettings = { open: false, draft: {}, error: '', close() {}, commit() {}, openFor() {}, setOpen() {}, setDraft() {}, setError() {} };
+
+// Behaves like cockpit.file(): read() is both a Deferred (content, tag) and a promise of the content.
+function fakeConfigFile(initial) {
+    const file = { stored: initial, writes: 0 };
+    window.cockpit = {
+        message: error => error?.message || String(error),
+        permission: () => ({ allowed: true, addEventListener() {}, removeEventListener() {}, close() {} }),
+        file: () => ({
+            read: () => {
+                const content = file.stored;
+                const tag = `tag-${file.writes}`;
+                return {
+                    done(callback) { callback(content, tag); return this; },
+                    fail() { return this; },
+                    then: (resolve, reject) => Promise.resolve(content).then(resolve, reject),
+                };
+            },
+            replace: async value => {
+                file.stored = value;
+                file.writes += 1;
+            },
+            watch: () => ({ remove() {} }),
+            close() {},
+        }),
+    };
+    return file;
+}
+
+function ManagementProbe({ config, pageSettings = reviewPageSettings, onRender }) {
+    const management = useBookmarkManagement({
+        config,
+        configError: null,
+        configMissing: false,
+        canEdit: true,
+        view: reviewView,
+        pageSettings,
+    });
+    onRender(management);
+    return <output data-testid="review-notice">{management.notice?.text || ''}</output>;
+}
+
+function renderManagement(config, props = {}) {
+    const probe = { current: null };
+    render(<ManagementProbe config={config} {...props} onRender={management => { probe.current = management; }} />);
+    return probe;
+}
+
+function importFile(value) {
+    const text = JSON.stringify(value);
+    return { target: { files: [{ size: text.length, text: async () => text }], value: '' } };
+}
+
+test('importing a configuration replaces the services and keeps the previous state in history (#98)', async () => {
+    const file = fakeConfigFile({ ...BASE_CONFIG, services: [{ id: 'old', name: 'Old', url: 'http://old.test' }] });
+    const probe = renderManagement(file.stored);
+
+    act(() => probe.current.setEditMode(true));
+    await act(() => probe.current.handleImportFile(importFile({
+        ...BASE_CONFIG,
+        title: 'Imported',
+        services: [{ id: 'new', name: 'New', url: 'http://new.test' }],
+    })));
+    assert.deepEqual(probe.current.importCandidate.services.map(service => service.name), ['New']);
+
+    await act(() => probe.current.confirmImport());
+    await waitFor(() => assert.equal(file.writes, 1));
+    assert.equal(file.stored.title, 'Imported');
+    assert.deepEqual(file.stored.services.map(service => service.name), ['New']);
+    assert.deepEqual(file.stored.history.map(entry => entry.config.services[0].name), ['Old']);
+    await waitFor(() => assert.equal(screen.getByTestId('review-notice').textContent, 'Imported 1 bookmarks.'));
+});
+
+const { DeleteBookmarkDialog } = await import('../src/delete-bookmark-dialog.jsx');
+
+function DeleteProbe({ config, onRender }) {
+    const management = useBookmarkManagement({
+        config,
+        configError: null,
+        configMissing: false,
+        canEdit: true,
+        view: reviewView,
+        pageSettings: reviewPageSettings,
+    });
+    onRender(management);
+    return (
+        <DeleteBookmarkDialog
+            target={management.deleteTarget}
+            onClose={() => {}}
+            error={management.writeErrors.delete}
+            stopFailed={management.deleteStopFailed}
+            onDelete={management.deleteBookmark}
+            saving={management.saving}
+        />
+    );
+}
+
+test('"Delete anyway" deletes a launcher whose stop failed without retrying the stop (#99)', async () => {
+    const launcher = { ...idLessLauncher, id: 'terminal-1' };
+    const file = fakeConfigFile({ ...BASE_CONFIG, services: [launcher, { id: 'other', name: 'Other', url: 'http://other.test' }] });
+    let stopAttempts = 0;
+    window.cockpit.spawn = async args => {
+        if (args.includes('stop'))
+            stopAttempts += 1;
+        throw new Error('Failed to connect to bus: No medium found');
+    };
+    const probe = { current: null };
+    render(<DeleteProbe config={file.stored} onRender={management => { probe.current = management; }} />);
+
+    act(() => probe.current.setEditMode(true));
+    act(() => probe.current.requestDelete({ ...launcher, sourceIndex: 0 }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await waitFor(() => assert.ok(screen.getByRole('button', { name: 'Delete anyway' })));
+    assert.equal(stopAttempts, 1);
+    assert.equal(file.writes, 0);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete anyway' }));
+    await waitFor(() => assert.equal(file.writes, 1));
+    assert.equal(stopAttempts, 1, 'Delete anyway must not retry the stop');
+    assert.deepEqual(file.stored.services.map(service => service.id), ['other']);
+});
+
+const { AppProviders } = await import('../src/app-providers.jsx');
+const { TerminalLauncherManager } = await import('../src/terminal-launcher-manager.jsx');
+
+async function withConfirm(answer, callback) {
+    const originalConfirm = window.confirm;
+    window.confirm = () => answer;
+    try {
+        return await callback();
+    } finally {
+        window.confirm = originalConfirm;
+    }
+}
+
+test('the Applications manager deletes only the chosen launcher, even without an id (#101)', async () => {
+    const file = fakeConfigFile({
+        ...BASE_CONFIG,
+        services: [
+            idLessLauncher,
+            { name: 'Legacy bookmark', url: 'http://legacy.test' },
+            { id: 'kept', name: 'Kept', url: 'http://kept.test' },
+        ],
+    });
+    window.cockpit.spawn = async () => '';
+
+    await withConfirm(true, async () => {
+        render(<AppProviders><TerminalLauncherManager /></AppProviders>);
+        await waitFor(() => assert.equal(screen.getByRole('button', { name: 'Applications' }).disabled, false));
+        fireEvent.click(screen.getByRole('button', { name: 'Applications' }));
+        fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+        await waitFor(() => assert.equal(file.writes, 1));
+    });
+    assert.deepEqual(file.stored.services.map(service => service.name), ['Legacy bookmark', 'Kept']);
+});
+
+test('same-tab bookmark links replace the whole Cockpit tab, not the plugin iframe (#105)', () => {
+    const service = {
+        id: 'same-tab',
+        sourceIndex: 0,
+        name: 'Router',
+        url: 'http://router.test',
+        resolvedUrl: 'http://router.test',
+        openMode: 'same-tab',
+    };
+    render(
+        <ServiceCard
+            service={service}
+            hostname="mini-pc.local"
+            editMode={false}
+            canEdit
+            saving={false}
+            isFavorites={false}
+            canMoveUp={false}
+            canMoveDown={false}
+            selectedBookmark={null}
+            dragSource={null}
+            compactMode={false}
+            onSelectService={() => {}}
+            onOpenService={() => {}}
+            onStopLauncher={() => {}}
+            onRestartLauncher={() => {}}
+            onViewOutput={() => {}}
+            onSetSelectedBookmark={() => {}}
+            onSetDragSource={() => {}}
+            onReorderBetween={() => {}}
+            onOpenEdit={() => {}}
+            onToggleFavorite={() => {}}
+            onDuplicateService={() => {}}
+            onOpenMoveToGroup={() => {}}
+            onMoveWithinGroup={() => {}}
+            onRequestDelete={() => {}}
+            onShowQr={() => {}}
+        />
+    );
+
+    const link = screen.getByRole('link', { name: /Router/ });
+    assert.equal(link.getAttribute('target'), '_top');
+    assert.equal(link.getAttribute('rel'), null);
+});
+
+const { LauncherEditorDialog } = await import('../src/launcher-editor-dialog.jsx');
+const { agentOfEmpiresDraft, buildApplicationService } = await import('../src/application-launcher.js');
+const { isAgentOfEmpiresService } = await import('../src/agent-of-empires.js');
+
+test('saving an Agent of Empires launcher stops the running aoe daemon (#106)', async () => {
+    const service = buildApplicationService(agentOfEmpiresDraft(8080));
+    assert.equal(isAgentOfEmpiresService(service), true);
+    const file = fakeConfigFile({ ...BASE_CONFIG, services: [service] });
+    const commands = [];
+    window.cockpit.spawn = async args => {
+        commands.push(args.join(' '));
+        if (args[0] === 'bash' && args.at(-1) === 'aoe')
+            return '/usr/bin/aoe\n';
+        return '';
+    };
+    let saved = null;
+
+    render(<LauncherEditorDialog service={service} onClose={() => {}} onSaved={value => { saved = value; }} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Save launcher' }));
+    await waitFor(() => assert.ok(saved));
+
+    assert.equal(file.writes, 1);
+    assert.ok(commands.some(command => /(^|\/)aoe serve --stop$/.test(command)), commands.join('\n'));
+    assert.equal(commands.some(command => command.startsWith('systemctl --user stop')), false);
+});
+
+const { launcherUnitName } = await import('../src/terminal-launcher.js');
+
+test('restoring a snapshot stops launchers it removes or redefines, but not cosmetic changes (#107)', async () => {
+    const terminal = port => ({ ...idLessLauncher.gottyLauncher, port });
+    const removed = { ...idLessLauncher, id: 'removed', name: 'Removed terminal', gottyLauncher: terminal(47200) };
+    const redefined = { ...idLessLauncher, id: 'redefined', name: 'Redefined terminal', gottyLauncher: terminal(47201) };
+    const renamed = { ...idLessLauncher, id: 'renamed', name: 'Renamed terminal', gottyLauncher: terminal(47202) };
+    const config = { ...BASE_CONFIG, services: [removed, redefined, renamed] };
+    const file = fakeConfigFile(config);
+    const stopped = [];
+    window.cockpit.spawn = async args => {
+        if (args[0] === 'systemctl' && args.includes('stop'))
+            stopped.push(args.at(-1));
+        return '';
+    };
+    const entry = {
+        id: 'snapshot',
+        config: {
+            ...config,
+            services: [{ ...redefined, gottyLauncher: terminal(47203) }, { ...renamed, name: 'Old name' }],
+        },
+    };
+    const probe = renderManagement(config);
+
+    act(() => probe.current.setEditMode(true));
+    await act(() => probe.current.restoreHistory(entry));
+    await waitFor(() => assert.equal(file.writes, 1));
+    assert.deepEqual(stopped, [launcherUnitName('removed'), launcherUnitName('redefined')]);
+    assert.deepEqual(file.stored.services.map(service => service.name), ['Redefined terminal', 'Old name']);
+    await waitFor(() => assert.equal(screen.getByTestId('review-notice').textContent, 'Configuration restored.'));
+});
+
+test('an import reports a removed launcher that could not be stopped (#107)', async () => {
+    const file = fakeConfigFile({ ...BASE_CONFIG, services: [{ ...idLessLauncher, id: 'term', name: 'Writable shell' }] });
+    window.cockpit.spawn = async () => { throw new Error('Failed to connect to bus'); };
+    const probe = renderManagement(file.stored);
+
+    act(() => probe.current.setEditMode(true));
+    await act(() => probe.current.handleImportFile(importFile({
+        ...BASE_CONFIG,
+        services: [{ id: 'new', name: 'New', url: 'http://new.test' }],
+    })));
+    await act(() => probe.current.confirmImport());
+    await waitFor(() => assert.equal(file.writes, 1));
+    await waitFor(() => assert.equal(
+        screen.getByTestId('review-notice').textContent,
+        'Imported 1 bookmarks. Could not stop Writable shell (Failed to connect to bus). It may still be running.'
+    ));
+});
+
+function SettingsProbe({ config, onRender }) {
+    const pageSettings = usePageSettings(config);
+    const management = useBookmarkManagement({
+        config,
+        configError: null,
+        configMissing: false,
+        canEdit: true,
+        view: reviewView,
+        pageSettings,
+    });
+    onRender({ management, pageSettings });
+    return (
+        <>
+            <h1>{pageSettings.previewConfig.title}</h1>
+            <output data-testid="settings-error">{pageSettings.error}</output>
+        </>
+    );
+}
+
+function renderSettings(config) {
+    const probe = { current: null };
+    render(<SettingsProbe config={config} onRender={value => { probe.current = value; }} />);
+    act(() => probe.current.management.setEditMode(true));
+    act(() => probe.current.management.openSettings());
+    return probe;
+}
+
+test('an empty page title is rejected instead of being reset to the default (#110)', async () => {
+    const file = fakeConfigFile({ ...BASE_CONFIG });
+    const probe = renderSettings(file.stored);
+
+    act(() => probe.current.pageSettings.setDraft(draft => ({ ...draft, title: '' })));
+    act(() => probe.current.management.submitSettings({ preventDefault() {} }));
+
+    assert.equal(screen.getByTestId('settings-error').textContent, 'Title is required.');
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.equal(file.writes, 0);
+    assert.equal(probe.current.pageSettings.open, true);
+});
+
+test('saved page settings stay on screen until the file watch catches up (#111)', async () => {
+    const file = fakeConfigFile({ ...BASE_CONFIG });
+    const probe = renderSettings(file.stored);
+
+    act(() => probe.current.pageSettings.setDraft(draft => ({ ...draft, title: 'Renamed dashboard' })));
+    assert.equal(screen.getByRole('heading', { level: 1 }).textContent, 'Renamed dashboard');
+    act(() => probe.current.management.submitSettings({ preventDefault() {} }));
+
+    await waitFor(() => assert.equal(file.writes, 1));
+    await waitFor(() => assert.equal(probe.current.pageSettings.open, false));
+    // The config prop still holds the old file contents: the watch has not fired.
+    assert.equal(screen.getByRole('heading', { level: 1 }).textContent, 'Renamed dashboard');
+    assert.equal(file.stored.title, 'Renamed dashboard');
+});
+
+const { EditToolbar } = await import('../src/edit-toolbar.jsx');
+
+test('leaving edit mode with Applications or Discovery open reports them closed (#112)', async () => {
+    fakeConfigFile({ ...BASE_CONFIG });
+    window.cockpit.spawn = async () => '';
+    const reported = { applications: [], discovery: [] };
+    const toolbar = visible => (
+        <AppProviders>
+            <EditToolbar
+                visible={visible}
+                historyCount={0}
+                fileInputRef={{ current: null }}
+                onOpenSettings={() => {}}
+                onExport={() => {}}
+                onOpenHistory={() => {}}
+                onTerminalManagerOpenChange={open => reported.applications.push(open)}
+                onDiscoveryOpenChange={open => reported.discovery.push(open)}
+            />
+        </AppProviders>
+    );
+
+    const { rerender } = render(toolbar(true));
+    await waitFor(() => assert.equal(screen.getByRole('button', { name: 'Applications' }).disabled, false));
+    fireEvent.click(screen.getByRole('button', { name: 'Applications' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Discover services' }));
+    await waitFor(() => assert.equal(reported.applications.at(-1), true));
+    await waitFor(() => assert.equal(reported.discovery.at(-1), true));
+
+    rerender(toolbar(false));
+    assert.equal(reported.applications.at(-1), false);
+    assert.equal(reported.discovery.at(-1), false);
+});
+
+const dockerLauncher = {
+    id: 'web',
+    type: 'docker-launcher',
+    name: 'Web container',
+    url: 'http://{host}:47300/',
+    dockerLauncher: { containerName: 'web-1', image: 'nginx:latest', ports: [{ host: 47300, container: 80, protocol: 'tcp' }] },
+};
+
+function recordDockerCommands() {
+    const commands = [];
+    window.cockpit.spawn = async args => {
+        commands.push(args.join(' '));
+        if (args[0] === 'docker' && args[1] === 'inspect')
+            return 'running\n';
+        return '';
+    };
+    return commands;
+}
+
+test('deleting a Docker launcher from its card removes the container (#113)', async () => {
+    const file = fakeConfigFile({ ...BASE_CONFIG, services: [dockerLauncher] });
+    const commands = recordDockerCommands();
+    const probe = { current: null };
+    render(<DeleteProbe config={file.stored} onRender={management => { probe.current = management; }} />);
+
+    act(() => probe.current.setEditMode(true));
+    act(() => probe.current.requestDelete({ ...dockerLauncher, sourceIndex: 0 }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await waitFor(() => assert.equal(file.writes, 1));
+    assert.ok(commands.includes('docker stop web-1'), commands.join('\n'));
+    assert.ok(commands.includes('docker rm -f web-1'), commands.join('\n'));
+    assert.deepEqual(file.stored.services, []);
+});
+
+test('deleting a Docker launcher in the Applications manager removes the container (#113)', async () => {
+    const file = fakeConfigFile({ ...BASE_CONFIG, services: [dockerLauncher] });
+    const commands = recordDockerCommands();
+
+    await withConfirm(true, async () => {
+        render(<AppProviders><TerminalLauncherManager /></AppProviders>);
+        await waitFor(() => assert.equal(screen.getByRole('button', { name: 'Applications' }).disabled, false));
+        fireEvent.click(screen.getByRole('button', { name: 'Applications' }));
+        fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+        await waitFor(() => assert.equal(file.writes, 1));
+    });
+    assert.ok(commands.includes('docker rm -f web-1'), commands.join('\n'));
+    assert.deepEqual(file.stored.services, []);
+});
+
+test('a failed first configuration read keeps the saved collapsed groups (#116)', async () => {
+    const { Application } = await import('../src/app.jsx');
+    window.localStorage.setItem('cockpit-bookmarks:collapsed-groups', JSON.stringify(['group:Media', 'group:Network']));
+    window.cockpit = {
+        message: error => error?.message || String(error),
+        permission: () => ({ allowed: true, addEventListener() {}, removeEventListener() {}, close() {} }),
+        file: () => ({
+            watch: callback => {
+                callback(null, null, new Error('permission denied'));
+                return { remove() {} };
+            },
+            close() {},
+        }),
+    };
+
+    render(<AppProviders><Application /></AppProviders>);
+    await waitFor(() => assert.match(document.body.textContent, /permission denied/));
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.equal(window.localStorage.getItem('cockpit-bookmarks:collapsed-groups'), '["group:Media","group:Network"]');
+});
+
+const { useServiceStatuses } = await import('../src/use-service-statuses.js');
+
+function StatusProbe({ services }) {
+    const { summary } = useServiceStatuses(services, 'mini-pc.local');
+    return <output data-testid="status-summary">{JSON.stringify(summary)}</output>;
+}
+
+test('availability is probed again only when probed endpoints change (#120)', async () => {
+    const probed = [];
+    window.cockpit = {
+        message: error => error?.message || String(error),
+        spawn: async args => {
+            probed.push(args.at(-2));
+            return '';
+        },
+    };
+    const one = { id: 'one', name: 'One', url: 'http://one.test' };
+    const two = { id: 'two', name: 'Two', url: 'http://two.test' };
+
+    const { rerender } = render(<StatusProbe services={[one, two]} />);
+    await waitFor(() => assert.match(screen.getByTestId('status-summary').textContent, /"online":2/));
+    assert.deepEqual([...probed].sort(), ['one.test', 'two.test']);
+
+    // A favorite toggle, a rename and a reorder produce a new array with the same probe inputs.
+    rerender(<StatusProbe services={[{ ...two, favorite: true, name: 'Second' }, one]} />);
+    await new Promise(resolve => setTimeout(resolve, 30));
+    assert.equal(probed.length, 2);
+
+    rerender(<StatusProbe services={[one, { ...two, url: 'http://two-new.test' }]} />);
+    await waitFor(() => assert.equal(probed.length, 4));
+    assert.deepEqual(probed.slice(2).sort(), ['one.test', 'two-new.test']);
 });
