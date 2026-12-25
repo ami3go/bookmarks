@@ -52,6 +52,16 @@ if (!dom.window.matchMedia) {
     });
 }
 
+// React logs each missing-key warning only once per component, so record them
+// for the whole file; the last test asserts that none were logged.
+const reactKeyWarnings = [];
+const originalConsoleError = console.error;
+console.error = (...args) => {
+    if (typeof args[0] === 'string' && args[0].includes('unique "key" prop'))
+        reactKeyWarnings.push(args.map(String).join(' '));
+    originalConsoleError(...args);
+};
+
 const { act, cleanup, fireEvent, render, screen, waitFor } = await import('@testing-library/react');
 const { DashboardHeader } = await import('../src/dashboard-header.jsx');
 const { ServiceCard } = await import('../src/service-card.jsx');
@@ -846,4 +856,121 @@ test('availability is probed again only when probed endpoints change (#120)', as
     rerender(<StatusProbe services={[one, { ...two, url: 'http://two-new.test' }]} />);
     await waitFor(() => assert.equal(probed.length, 4));
     assert.deepEqual(probed.slice(2).sort(), ['one.test', 'two-new.test']);
+});
+
+test('restoring a snapshot removes the containers of Docker launchers it deletes (#127)', async () => {
+    const redefinedDocker = { ...dockerLauncher, id: 'kept', name: 'Kept container', dockerLauncher: { ...dockerLauncher.dockerLauncher, containerName: 'kept-1' } };
+    const config = { ...BASE_CONFIG, services: [dockerLauncher, redefinedDocker] };
+    const file = fakeConfigFile(config);
+    const commands = recordDockerCommands();
+    const entry = {
+        id: 'snapshot',
+        config: {
+            ...config,
+            services: [{ ...redefinedDocker, dockerLauncher: { ...redefinedDocker.dockerLauncher, image: 'nginx:1.27' } }],
+        },
+    };
+    const probe = renderManagement(config);
+
+    act(() => probe.current.setEditMode(true));
+    await act(() => probe.current.restoreHistory(entry));
+    await waitFor(() => assert.equal(file.writes, 1));
+    assert.ok(commands.includes('docker stop web-1'), commands.join('\n'));
+    assert.ok(commands.includes('docker rm -f web-1'), commands.join('\n'));
+    assert.ok(commands.includes('docker stop kept-1'), commands.join('\n'));
+    assert.equal(commands.includes('docker rm -f kept-1'), false, 'a redefined launcher is only stopped');
+    assert.deepEqual(file.stored.services.map(service => service.id), ['kept']);
+});
+
+test('the Applications manager refuses to edit launchers without an id (#128)', async () => {
+    const first = { ...idLessLauncher, name: 'First terminal', gottyLauncher: { ...idLessLauncher.gottyLauncher, port: 47200 } };
+    const second = { ...idLessLauncher, name: 'Second terminal', gottyLauncher: { ...idLessLauncher.gottyLauncher, port: 47201 } };
+    const file = fakeConfigFile({ ...BASE_CONFIG, services: [first, second] });
+    window.cockpit.spawn = async () => '';
+
+    render(<AppProviders><TerminalLauncherManager /></AppProviders>);
+    await waitFor(() => assert.equal(screen.getByRole('button', { name: 'Applications' }).disabled, false));
+    fireEvent.click(screen.getByRole('button', { name: 'Applications' }));
+    const editButtons = await screen.findAllByRole('button', { name: 'Edit' });
+    assert.equal(editButtons.length, 2);
+
+    fireEvent.click(editButtons[1]);
+    await waitFor(() => assert.match(document.body.textContent, /Could not edit Second terminal: it has no stable ID/));
+    assert.equal(screen.queryByRole('button', { name: 'Save launcher' }), null);
+    assert.equal(file.writes, 0);
+});
+
+test('the launcher editor refuses to save a launcher without an id (#128)', async () => {
+    const file = fakeConfigFile({ ...BASE_CONFIG, services: [idLessLauncher] });
+    window.cockpit.spawn = async () => '';
+    render(<LauncherEditorDialog service={idLessLauncher} onClose={() => {}} onSaved={() => {}} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Save launcher' }));
+    await waitFor(() => assert.match(document.body.textContent, /Could not save launcher: it has no stable ID/));
+    assert.equal(file.writes, 0);
+});
+
+function RefreshProbe({ services }) {
+    const { summary, refresh, refreshing } = useServiceStatuses(services, 'mini-pc.local');
+    return (
+        <>
+            <button type="button" onClick={refresh}>Refresh availability</button>
+            <output data-testid="refresh-summary">{JSON.stringify(summary)}</output>
+            <output data-testid="refreshing">{String(refreshing)}</output>
+        </>
+    );
+}
+
+// Each probe stays pending until the test settles it.
+function controlledProbes() {
+    const pending = [];
+    window.cockpit = {
+        message: error => error?.message || String(error),
+        spawn: args => new Promise((resolve, reject) => pending.push({ host: args.at(-2), resolve, reject })),
+    };
+    return pending;
+}
+
+async function startManualRefreshThenChangeUrl(pending) {
+    const service = { id: 'svc', name: 'Service', url: 'http://old.test' };
+    const { rerender } = render(<RefreshProbe services={[service]} />);
+    await waitFor(() => assert.equal(pending.length, 1));
+    pending[0].resolve('');
+    await waitFor(() => assert.match(screen.getByTestId('refresh-summary').textContent, /"online":1/));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh availability' }));
+    await waitFor(() => assert.equal(pending.length, 2));
+    rerender(<RefreshProbe services={[{ ...service, url: 'http://new.test' }]} />);
+    await waitFor(() => assert.equal(pending.length, 3));
+    assert.deepEqual(pending.map(probe => probe.host), ['old.test', 'old.test', 'new.test']);
+    return { manual: pending[1], automatic: pending[2] };
+}
+
+test('a slow manual refresh cannot overwrite newer availability results (#129)', async () => {
+    const pending = controlledProbes();
+    const { manual, automatic } = await startManualRefreshThenChangeUrl(pending);
+
+    automatic.reject(new Error('connection refused'));
+    await waitFor(() => assert.match(screen.getByTestId('refresh-summary').textContent, /"offline":1/));
+    manual.resolve('');
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.match(screen.getByTestId('refresh-summary').textContent, /"offline":1/);
+    assert.equal(screen.getByTestId('refreshing').textContent, 'false');
+});
+
+test('"Checking…" stays on until the latest availability check finishes (#129)', async () => {
+    const pending = controlledProbes();
+    const { manual, automatic } = await startManualRefreshThenChangeUrl(pending);
+
+    manual.resolve('');
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.equal(screen.getByTestId('refreshing').textContent, 'true');
+    automatic.reject(new Error('connection refused'));
+    await waitFor(() => assert.equal(screen.getByTestId('refreshing').textContent, 'false'));
+    assert.match(screen.getByTestId('refresh-summary').textContent, /"offline":1/);
+});
+
+// Keep this test last: it covers every component rendered above, including the
+// Applications manager's rows for launchers without an id (#128).
+test('no component logged a React missing-key warning', () => {
+    assert.deepEqual(reactKeyWarnings, []);
 });

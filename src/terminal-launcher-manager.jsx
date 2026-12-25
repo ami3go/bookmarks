@@ -112,6 +112,17 @@ export function TerminalLauncherManager({ visible = true, onOpenChange }) {
         }
     };
 
+    // Like the dashboard, refuse to edit a launcher without an id: saving looks
+    // it up by id, which would match the first id-less launcher instead.
+    const editLauncher = service => {
+        if (!service.id) {
+            setNotice(`Could not edit ${service.name || 'this launcher'}: it has no stable ID. Add an id to it in the configuration file.`);
+            return;
+        }
+        setNotice('');
+        setEditing(service);
+    };
+
     const removeLauncher = async service => {
         if (!window.confirm(`Delete ${service.name || 'this launcher'}?`))
             return;
@@ -164,10 +175,10 @@ export function TerminalLauncherManager({ visible = true, onOpenChange }) {
                         <div className="bookmarks-empty">No launchers configured.</div>
                     ) : (
                         <div className="bookmarks-history-list">
-                            {sortedLaunchers.map(service => {
+                            {sortedLaunchers.map((service, index) => {
                                 const state = states.get(service.id) || 'stopped';
                                 return (
-                                    <div className="bookmarks-history-item" key={service.id}>
+                                    <div className="bookmarks-history-item" key={`${index}:${service.id || ''}`}>
                                         <div>
                                             <strong>{service.name || 'Unnamed launcher'}</strong>
                                             <div>{launcherTypeLabel(service)} · {state === 'running' ? 'Running' : state === 'failed' ? 'Failed' : 'Stopped'} · {launcherTimeout(service)}</div>
@@ -175,7 +186,7 @@ export function TerminalLauncherManager({ visible = true, onOpenChange }) {
                                         <div className="bookmarks-management-actions">
                                             <Button variant="secondary" onClick={() => stopLauncher(service)} isDisabled={saving || state === 'stopped'}>Stop</Button>
                                             <Button variant="secondary" onClick={() => showOutput(service)} isDisabled={saving}>View output</Button>
-                                            <Button variant="secondary" onClick={() => setEditing(service)} isDisabled={saving}>Edit</Button>
+                                            <Button variant="secondary" onClick={() => editLauncher(service)} isDisabled={saving}>Edit</Button>
                                             <Button variant="danger" onClick={() => removeLauncher(service)} isDisabled={saving}>Delete</Button>
                                         </div>
                                     </div>

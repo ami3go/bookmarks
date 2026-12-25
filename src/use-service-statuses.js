@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { serviceEndpoints } from './bookmarks.js';
 import { checkServiceStatuses, summarizeServiceStatuses } from './service-status.js';
@@ -33,29 +33,30 @@ export function useServiceStatuses(services, hostname = window.location.hostname
         .sort((left, right) => left.key.localeCompare(right.key))), [services, hostname]);
     const entries = useMemo(() => JSON.parse(signature), [signature]);
 
-    const refresh = async () => {
+    // Checks are numbered, automatic and manual alike. Only the latest one may
+    // update the statuses and the refreshing flag, so a slow check cannot
+    // overwrite a newer result or clear "Checking…" while another still runs.
+    const latestCheck = useRef(0);
+    const runCheck = useCallback(async probeEntries => {
+        const check = ++latestCheck.current;
         setRefreshing(true);
         try {
-            setStatuses(await checkServiceStatuses(window.cockpit, entries));
+            const result = await checkServiceStatuses(window.cockpit, probeEntries);
+            if (check === latestCheck.current)
+                setStatuses(result);
         } finally {
-            setRefreshing(false);
+            if (check === latestCheck.current)
+                setRefreshing(false);
         }
-    };
+    }, []);
+
+    const refresh = () => runCheck(entries);
 
     useEffect(() => {
-        let active = true;
-        setRefreshing(true);
-        checkServiceStatuses(window.cockpit, entries)
-            .then(result => {
-                if (active)
-                    setStatuses(result);
-            })
-            .finally(() => {
-                if (active)
-                    setRefreshing(false);
-            });
-        return () => { active = false; };
-    }, [entries]);
+        runCheck(entries);
+        // Invalidate the running check when the entries change or on unmount.
+        return () => { latestCheck.current += 1; };
+    }, [entries, runCheck]);
 
     return {
         statuses,
