@@ -503,10 +503,16 @@ export function useBookmarkManagement({ config, configError, configMissing, canE
             return '';
 
         setSaving(true);
+        const remainingIds = new Set((nextServices || []).map(service => service?.id).filter(Boolean));
         const failures = [];
         for (const service of services) {
             try {
-                await stopService(service);
+                // A launcher that disappears is cleaned up like a deleted one
+                // (its Docker container is removed); a redefined one only stops.
+                if (remainingIds.has(service.id))
+                    await stopService(service);
+                else
+                    await stopAndRemoveService(service);
             } catch (error) {
                 failures.push(`${service.name || 'Launcher'} (${cockpitMessage(error)})`);
             }

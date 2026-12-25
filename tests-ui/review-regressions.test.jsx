@@ -847,3 +847,27 @@ test('availability is probed again only when probed endpoints change (#120)', as
     await waitFor(() => assert.equal(probed.length, 4));
     assert.deepEqual(probed.slice(2).sort(), ['one.test', 'two-new.test']);
 });
+
+test('restoring a snapshot removes the containers of Docker launchers it deletes (#127)', async () => {
+    const redefinedDocker = { ...dockerLauncher, id: 'kept', name: 'Kept container', dockerLauncher: { ...dockerLauncher.dockerLauncher, containerName: 'kept-1' } };
+    const config = { ...BASE_CONFIG, services: [dockerLauncher, redefinedDocker] };
+    const file = fakeConfigFile(config);
+    const commands = recordDockerCommands();
+    const entry = {
+        id: 'snapshot',
+        config: {
+            ...config,
+            services: [{ ...redefinedDocker, dockerLauncher: { ...redefinedDocker.dockerLauncher, image: 'nginx:1.27' } }],
+        },
+    };
+    const probe = renderManagement(config);
+
+    act(() => probe.current.setEditMode(true));
+    await act(() => probe.current.restoreHistory(entry));
+    await waitFor(() => assert.equal(file.writes, 1));
+    assert.ok(commands.includes('docker stop web-1'), commands.join('\n'));
+    assert.ok(commands.includes('docker rm -f web-1'), commands.join('\n'));
+    assert.ok(commands.includes('docker stop kept-1'), commands.join('\n'));
+    assert.equal(commands.includes('docker rm -f kept-1'), false, 'a redefined launcher is only stopped');
+    assert.deepEqual(file.stored.services.map(service => service.id), ['kept']);
+});
