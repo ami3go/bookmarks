@@ -909,6 +909,66 @@ test('the launcher editor refuses to save a launcher without an id (#128)', asyn
     assert.equal(file.writes, 0);
 });
 
+function RefreshProbe({ services }) {
+    const { summary, refresh, refreshing } = useServiceStatuses(services, 'mini-pc.local');
+    return (
+        <>
+            <button type="button" onClick={refresh}>Refresh availability</button>
+            <output data-testid="refresh-summary">{JSON.stringify(summary)}</output>
+            <output data-testid="refreshing">{String(refreshing)}</output>
+        </>
+    );
+}
+
+// Each probe stays pending until the test settles it.
+function controlledProbes() {
+    const pending = [];
+    window.cockpit = {
+        message: error => error?.message || String(error),
+        spawn: args => new Promise((resolve, reject) => pending.push({ host: args.at(-2), resolve, reject })),
+    };
+    return pending;
+}
+
+async function startManualRefreshThenChangeUrl(pending) {
+    const service = { id: 'svc', name: 'Service', url: 'http://old.test' };
+    const { rerender } = render(<RefreshProbe services={[service]} />);
+    await waitFor(() => assert.equal(pending.length, 1));
+    pending[0].resolve('');
+    await waitFor(() => assert.match(screen.getByTestId('refresh-summary').textContent, /"online":1/));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh availability' }));
+    await waitFor(() => assert.equal(pending.length, 2));
+    rerender(<RefreshProbe services={[{ ...service, url: 'http://new.test' }]} />);
+    await waitFor(() => assert.equal(pending.length, 3));
+    assert.deepEqual(pending.map(probe => probe.host), ['old.test', 'old.test', 'new.test']);
+    return { manual: pending[1], automatic: pending[2] };
+}
+
+test('a slow manual refresh cannot overwrite newer availability results (#129)', async () => {
+    const pending = controlledProbes();
+    const { manual, automatic } = await startManualRefreshThenChangeUrl(pending);
+
+    automatic.reject(new Error('connection refused'));
+    await waitFor(() => assert.match(screen.getByTestId('refresh-summary').textContent, /"offline":1/));
+    manual.resolve('');
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.match(screen.getByTestId('refresh-summary').textContent, /"offline":1/);
+    assert.equal(screen.getByTestId('refreshing').textContent, 'false');
+});
+
+test('"Checking…" stays on until the latest availability check finishes (#129)', async () => {
+    const pending = controlledProbes();
+    const { manual, automatic } = await startManualRefreshThenChangeUrl(pending);
+
+    manual.resolve('');
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.equal(screen.getByTestId('refreshing').textContent, 'true');
+    automatic.reject(new Error('connection refused'));
+    await waitFor(() => assert.equal(screen.getByTestId('refreshing').textContent, 'false'));
+    assert.match(screen.getByTestId('refresh-summary').textContent, /"offline":1/);
+});
+
 // Keep this test last: it covers every component rendered above, including the
 // Applications manager's rows for launchers without an id (#128).
 test('no component logged a React missing-key warning', () => {
