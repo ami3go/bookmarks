@@ -52,6 +52,16 @@ if (!dom.window.matchMedia) {
     });
 }
 
+// React logs each missing-key warning only once per component, so record them
+// for the whole file; the last test asserts that none were logged.
+const reactKeyWarnings = [];
+const originalConsoleError = console.error;
+console.error = (...args) => {
+    if (typeof args[0] === 'string' && args[0].includes('unique "key" prop'))
+        reactKeyWarnings.push(args.map(String).join(' '));
+    originalConsoleError(...args);
+};
+
 const { act, cleanup, fireEvent, render, screen, waitFor } = await import('@testing-library/react');
 const { DashboardHeader } = await import('../src/dashboard-header.jsx');
 const { ServiceCard } = await import('../src/service-card.jsx');
@@ -870,4 +880,37 @@ test('restoring a snapshot removes the containers of Docker launchers it deletes
     assert.ok(commands.includes('docker stop kept-1'), commands.join('\n'));
     assert.equal(commands.includes('docker rm -f kept-1'), false, 'a redefined launcher is only stopped');
     assert.deepEqual(file.stored.services.map(service => service.id), ['kept']);
+});
+
+test('the Applications manager refuses to edit launchers without an id (#128)', async () => {
+    const first = { ...idLessLauncher, name: 'First terminal', gottyLauncher: { ...idLessLauncher.gottyLauncher, port: 47200 } };
+    const second = { ...idLessLauncher, name: 'Second terminal', gottyLauncher: { ...idLessLauncher.gottyLauncher, port: 47201 } };
+    const file = fakeConfigFile({ ...BASE_CONFIG, services: [first, second] });
+    window.cockpit.spawn = async () => '';
+
+    render(<AppProviders><TerminalLauncherManager /></AppProviders>);
+    await waitFor(() => assert.equal(screen.getByRole('button', { name: 'Applications' }).disabled, false));
+    fireEvent.click(screen.getByRole('button', { name: 'Applications' }));
+    const editButtons = await screen.findAllByRole('button', { name: 'Edit' });
+    assert.equal(editButtons.length, 2);
+
+    fireEvent.click(editButtons[1]);
+    await waitFor(() => assert.match(document.body.textContent, /Could not edit Second terminal: it has no stable ID/));
+    assert.equal(screen.queryByRole('button', { name: 'Save launcher' }), null);
+    assert.equal(file.writes, 0);
+});
+
+test('the launcher editor refuses to save a launcher without an id (#128)', async () => {
+    const file = fakeConfigFile({ ...BASE_CONFIG, services: [idLessLauncher] });
+    window.cockpit.spawn = async () => '';
+    render(<LauncherEditorDialog service={idLessLauncher} onClose={() => {}} onSaved={() => {}} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Save launcher' }));
+    await waitFor(() => assert.match(document.body.textContent, /Could not save launcher: it has no stable ID/));
+    assert.equal(file.writes, 0);
+});
+
+// Keep this test last: it covers every component rendered above, including the
+// Applications manager's rows for launchers without an id (#128).
+test('no component logged a React missing-key warning', () => {
+    assert.deepEqual(reactKeyWarnings, []);
 });

@@ -92,6 +92,10 @@ export function LauncherEditorDialog({ service, onClose, onSaved }) {
         setErrors(validation);
         if (Object.keys(validation).length)
             return;
+        if (!service.id) {
+            setNotice('Could not save launcher: it has no stable ID. Add an id to it in the configuration file.');
+            return;
+        }
 
         setSaving(true);
         setNotice('');
