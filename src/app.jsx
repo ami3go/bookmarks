@@ -17,6 +17,7 @@ import { cockpitMessage } from './launcher-runtime.js';
 import { LauncherEditorDialog } from './launcher-editor-dialog.jsx';
 import { LauncherOutputDialog } from './launcher-output-dialog.jsx';
 import { ManagementDialogs } from './management-dialogs.jsx';
+import { MemoryIndicator } from './memory-indicator.jsx';
 import { readServiceOutput, restartService, stopService } from './service-runtime.js';
 import { useBookmarkManagement } from './use-bookmark-management.js';
 import { useDashboardView } from './use-dashboard-view.js';
@@ -105,6 +106,8 @@ export const Application = () => {
                     onToggleEditMode={management.toggleEditMode}
                     addDisabled={loadFailed}
                 />
+
+                <MemoryIndicator />
 
                 {canEdit === false && (
                     <Alert isInline variant="info" title="Read-only mode" className="bookmarks-notice">

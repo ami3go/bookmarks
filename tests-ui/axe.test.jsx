@@ -37,8 +37,9 @@ if (!dom.window.matchMedia) {
     });
 }
 
-const { cleanup, render } = await import('@testing-library/react');
+const { cleanup, render, screen } = await import('@testing-library/react');
 const { ServiceCard } = await import('../src/service-card.jsx');
+const { MemoryIndicator } = await import('../src/memory-indicator.jsx');
 let axe = null;
 try {
     axe = (await import('axe-core')).default;
@@ -112,4 +113,33 @@ test('service-card interactive structure passes axe', { skip: !axe }, async () =
         []
     );
     cleanup();
+});
+
+test('memory indicator passes axe', { skip: !axe }, async () => {
+    window.cockpit = {
+        spawn: async () => [
+            'MemTotal:       62000000 kB',
+            'MemAvailable:   10000000 kB',
+            'SwapTotal:     100000000 kB',
+            'SwapFree:        64000000 kB',
+            '',
+        ].join('\n'),
+    };
+    try {
+        const { container } = render(<MemoryIndicator />);
+        await screen.findByRole('progressbar', { name: 'RAM usage' });
+        const result = await axe.run(container, {
+            rules: {
+                'color-contrast': { enabled: false },
+                region: { enabled: false },
+            },
+        });
+        assert.deepEqual(
+            result.violations.map(violation => ({ id: violation.id, impact: violation.impact })),
+            []
+        );
+    } finally {
+        cleanup();
+        delete window.cockpit;
+    }
 });
