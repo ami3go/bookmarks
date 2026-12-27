@@ -18,6 +18,7 @@ The installed UI is static HTML/CSS/JavaScript served by Cockpit. It has no data
 - selectable alternate addresses per bookmark
 - `{host}` substitution for the hostname/IP used to open Cockpit
 - host-side reachability status with online/offline/unknown summary
+- read-only host RAM and swap usage indicator with warning/critical levels, refreshed every 5 seconds
 - Copy URL and locally generated QR code actions
 
 Keyboard shortcuts are intentionally scoped: `/` focuses search, `Esc` clears search, and arrow-key card navigation is used only while focus is already inside the card grid so normal page scrolling is not stolen.

@@ -8,6 +8,7 @@ The project follows semantic versioning where practical.
 
 ### Added
 
+- Read-only RAM and swap usage indicator near the top of the dashboard, refreshed every 5 seconds, with warning (80 %) and critical (90 %) RAM levels; it pauses while the tab is hidden and hides itself when memory data cannot be read.
 - Update notification for newer published GitHub releases on standalone `.deb` and prebuilt installations, alongside the existing APT repository candidate notice.
 - Unified **Applications** manager for terminal and web-application launchers, with Running/Stopped/Failed state, Stop, Restart, View output, Edit, and confirmed Delete actions.
 - Safe launcher-import review that lists executable commands, bind addresses, write capability, timeouts, and requires explicit command trust before importing launchers.
