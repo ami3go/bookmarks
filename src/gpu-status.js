@@ -78,8 +78,37 @@ export function parseAmdGpuBusyPercent(text, identity = 'AMD GPU') {
     };
 }
 
-async function spawnText(cockpit, args) {
-    return cockpit.spawn(args, { err: 'ignore' });
+async function spawnText(cockpit, args, limit = MAX_DISCOVERY_OUTPUT) {
+    const process = cockpit.spawn(args, { err: 'ignore' });
+    // Cockpit's process stream lets us stop a noisy helper before buffering an
+    // unbounded result. Promise-only mocks retain the same post-read guard.
+    if (!process || typeof process.stream !== 'function') {
+        const output = await process;
+        if (typeof output !== 'string' || output.length > limit)
+            throw new Error('GPU telemetry command output exceeded its limit.');
+        return output;
+    }
+
+    let output = '';
+    let exceeded = false;
+    process.stream(chunk => {
+        if (typeof chunk !== 'string' || output.length + chunk.length > limit) {
+            exceeded = true;
+            process.close('terminated');
+            return typeof chunk === 'string' ? chunk.length : 0;
+        }
+        output += chunk;
+        return chunk.length;
+    });
+    try {
+        await process;
+    } catch (error) {
+        if (!exceeded)
+            throw error;
+    }
+    if (exceeded)
+        throw new Error('GPU telemetry command output exceeded its limit.');
+    return output;
 }
 
 async function readAmdGpuDevices(cockpit) {
@@ -99,9 +128,9 @@ async function readAmdGpuDevices(cockpit) {
         const devicePath = busyPath.slice(0, -'gpu_busy_percent'.length);
         try {
             const [vendor, busy, product] = await Promise.all([
-                spawnText(cockpit, ['cat', devicePath + 'vendor']),
-                spawnText(cockpit, ['cat', busyPath]),
-                spawnText(cockpit, ['cat', devicePath + 'product_name']).catch(() => ''),
+                spawnText(cockpit, ['cat', devicePath + 'vendor'], 64),
+                spawnText(cockpit, ['cat', busyPath], 64),
+                spawnText(cockpit, ['cat', devicePath + 'product_name'], 256).catch(() => ''),
             ]);
             if (String(vendor).trim().toLowerCase() !== '0x1002')
                 continue;
