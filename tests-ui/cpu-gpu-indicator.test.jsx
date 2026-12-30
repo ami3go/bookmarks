@@ -81,12 +81,12 @@ test('renders GPU provider utilization and CPU after the baseline sample', async
     const calls = installHost();
     render(<CpuGpuIndicator />);
 
-    assert.ok(await screen.findByText(/GPU 63%/));
+    assert.ok(await screen.findByText(/card0 63%/));
     assert.ok(screen.getByText(/CPU sampling/));
     mock.timers.tick(5000);
     await waitFor(() => assert.ok(screen.getByRole('progressbar', { name: 'CPU utilization' })));
     assert.equal(screen.getByRole('progressbar', { name: 'CPU utilization' }).getAttribute('aria-valuenow'), '50');
-    assert.ok(screen.getByRole('progressbar', { name: 'GPU utilization' }));
+    assert.ok(screen.getByRole('progressbar', { name: 'card0 utilization' }));
     assert.ok(calls.some(args => args[0] === 'find'));
 });
 
@@ -105,7 +105,7 @@ test('polling pauses while hidden and resumes on visibility change', async () =>
     mock.timers.enable({ apis: ['setInterval'] });
     const calls = installHost();
     render(<CpuGpuIndicator />);
-    await screen.findByText(/GPU 63%/);
+    await screen.findByText(/card0 63%/);
     const before = calls.length;
 
     let hidden = true;
@@ -124,7 +124,7 @@ test('component cleanup stops future polling', async () => {
     mock.timers.enable({ apis: ['setInterval'] });
     const calls = installHost();
     const { unmount } = render(<CpuGpuIndicator />);
-    await screen.findByText(/GPU 63%/);
+    await screen.findByText(/card0 63%/);
     const before = calls.length;
     unmount();
     mock.timers.tick(15000);
@@ -137,7 +137,7 @@ test('retains last good GPU value as stale after provider failure while CPU keep
     mock.timers.enable({ apis: ['setInterval'] });
     installHost({ failGpuAfter: true });
     render(<CpuGpuIndicator />);
-    assert.ok(await screen.findByText(/GPU 63%/));
+    assert.ok(await screen.findByText(/card0 63%/));
     mock.timers.tick(5000);
     await waitFor(() => assert.ok(screen.getByText(/stale reading/)));
     assert.ok(screen.getByRole('progressbar', { name: 'CPU utilization' }));
