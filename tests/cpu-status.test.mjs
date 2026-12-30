@@ -69,6 +69,7 @@ test('reads /proc/stat through Cockpit spawn with argument array', async () => {
     });
     assert.deepEqual(calls, [{ args: ['head', '-n', '1', '/proc/stat'], options: { err: 'ignore' } }]);
     assert.equal(result.state, 'baseline');
+    assert.ok(Number.isFinite(result.sampledAt));
 });
 
 test('returns a useful error when CPU telemetry cannot be read', async () => {
