@@ -74,6 +74,19 @@ test('reports unsupported telemetry when no provider interface is detected', asy
     assert.deepEqual(status.devices, []);
 });
 
+
+test('reports malformed NVIDIA provider output as an error rather than unsupported', async () => {
+    const status = await readGpuStatus({
+        spawn: async args => {
+            if (args[0] === 'find')
+                return '';
+            return 'malformed nvidia-smi output';
+        },
+    });
+    assert.equal(status.state, 'error');
+    assert.match(status.error, /invalid or unsupported telemetry/);
+});
+
 test('reports unavailable when provider discovery itself fails', async () => {
     const status = await readGpuStatus({
         spawn: async () => { throw new Error('permission denied'); },
