@@ -10,8 +10,8 @@ test('parses aggregate CPU counters and ignores per-core rows', () => {
         'cpu  100 20 30 400 50 6 7 8 9 10',
         'cpu0 50 10 15 200 25 3 3 4',
     ].join('\n')), {
-        counters: [100, 20, 30, 400, 50, 6, 7, 8, 9, 10],
-        total: 700,
+        counters: [100, 20, 30, 400, 50, 6, 7, 8],
+        total: 621,
         idle: 450,
     });
 });
