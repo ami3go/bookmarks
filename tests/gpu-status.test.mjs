@@ -118,7 +118,7 @@ test('ignores non-AMD DRM devices and does not report them as AMD telemetry', as
                 return '/sys/class/drm/card0/device/gpu_busy_percent\n';
             if (args[1]?.endsWith('/vendor') && args[2]?.endsWith('/gpu_busy_percent'))
                 return '0x8086\n0\n';
-            throw new Error('nvidia-smi missing');
+            throw new Error('nvidia-smi: command not found');
         },
     });
     assert.equal(status.state, 'unsupported');
@@ -132,7 +132,7 @@ test('rejects AMD sysfs readings outside valid range and reports device error', 
                 return '/sys/class/drm/card0/device/gpu_busy_percent\n';
             if (args[1]?.endsWith('/vendor') && args[2]?.endsWith('/gpu_busy_percent'))
                 return '0x1002\n150\n';
-            throw new Error('nvidia-smi missing');
+            throw new Error('nvidia-smi: command not found');
         },
     });
     assert.equal(status.state, 'error');
