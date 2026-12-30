@@ -9,7 +9,7 @@ export function parseProcStat(text) {
     const fields = line.trim().split(/\s+/).slice(1);
     if (fields.length < 4)
         return null;
-    const counters = fields.map(value => {
+    const counters = fields.slice(0, 8).map(value => {
         if (!/^\d+$/.test(value))
             return NaN;
         const number = Number(value);
@@ -17,6 +17,8 @@ export function parseProcStat(text) {
     });
     if (counters.some(value => !Number.isSafeInteger(value)))
         return null;
+    // guest and guest_nice (fields 9–10) are already included in user/nice;
+    // excluding them avoids double-counting CPU time.
     const total = counters.reduce((sum, value) => sum + value, 0);
     const idle = counters[3] + (counters[4] ?? 0);
     if (!Number.isSafeInteger(total) || !Number.isSafeInteger(idle) || idle > total)
