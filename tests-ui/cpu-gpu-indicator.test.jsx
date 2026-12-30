@@ -50,11 +50,9 @@ function installHost({ amd = true } = {}) {
             }
             if (args[0] === 'find')
                 return amd ? '/sys/class/drm/card0/device/gpu_busy_percent\n' : '';
-            if (args[1]?.endsWith('/vendor'))
-                return '0x1002\n';
-            if (args[2]?.endsWith('/gpu_busy_percent'))
-                return '63\n';
-                        if (args[0] === 'nvidia-smi')
+            if (args[1]?.endsWith('/vendor') && args[2]?.endsWith('/gpu_busy_percent'))
+                return '0x1002\n63\n';
+            if (args[0] === 'nvidia-smi')
                 throw new Error('nvidia-smi: command not found');
             throw new Error('unexpected command');
         },
