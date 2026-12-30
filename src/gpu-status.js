@@ -91,7 +91,9 @@ async function readAmdGpuDevices(cockpit) {
         throw new Error('AMDGPU discovery output was invalid or exceeded its limit.');
     const paths = [...new Set(output.split(/\r?\n/).filter(path =>
         /^\/sys\/class\/drm\/card\d+\/device\/gpu_busy_percent$/.test(path)
-    ))].slice(0, MAX_GPU_DEVICES);
+    ))];
+    if (paths.length > MAX_GPU_DEVICES)
+        throw new Error('AMDGPU discovery found more devices than the supported safety limit.');
     const devices = [];
     for (const busyPath of paths) {
         const devicePath = busyPath.slice(0, -'gpu_busy_percent'.length);
