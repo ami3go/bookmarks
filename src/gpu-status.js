@@ -202,5 +202,7 @@ export async function readGpuStatus(cockpit) {
     );
     if (amdResult.status === 'fulfilled' && nvidiaToolMissing)
         return { state: 'unsupported', devices: [], error: 'No supported GPU telemetry provider was detected. Intel GPU utilization is not currently implemented.' };
+    if (nvidiaFailure && /returned invalid|output exceeded its limit/i.test(nvidiaFailure.message || ''))
+        return { state: 'error', devices: [], error: nvidiaFailure.message };
     return { state: 'unavailable', devices: [], error: errors.join(' ') || 'GPU telemetry is unavailable.' };
 }
