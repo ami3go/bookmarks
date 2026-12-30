@@ -43,7 +43,7 @@ function installHost({ amd = true, failGpuAfter = false } = {}) {
     window.cockpit = {
         spawn: async args => {
             calls.push(args);
-            if (args[0] === 'cat' && args[1] === '/proc/stat') {
+            if (args[0] === 'head' && args[3] === '/proc/stat') {
                 cpuReads++;
                 return cpuReads === 1
                     ? 'cpu 100 0 50 800 50 0 0 0\n'
