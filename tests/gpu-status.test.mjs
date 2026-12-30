@@ -86,12 +86,8 @@ test('detects AMD device using vendor ID and reads its sysfs utilization', async
         spawn: async args => {
             if (args[0] === 'find')
                 return '/sys/class/drm/card0/device/gpu_busy_percent\n';
-            if (args[1]?.endsWith('/vendor'))
-                return '0x1002\n';
-            if (args[2]?.endsWith('/gpu_busy_percent'))
-                return '63\n';
-            if (args[1]?.endsWith('/product_name'))
-                return 'AMD Radeon Test\n';
+            if (args[1]?.endsWith('/vendor') && args[2]?.endsWith('/gpu_busy_percent'))
+                return '0x1002\n63\n';
             throw new Error('nvidia-smi missing');
         },
     });
@@ -107,8 +103,8 @@ test('ignores non-AMD DRM devices and does not report them as AMD telemetry', as
         spawn: async args => {
             if (args[0] === 'find')
                 return '/sys/class/drm/card0/device/gpu_busy_percent\n';
-            if (args[1]?.endsWith('/vendor'))
-                return '0x8086\n';
+            if (args[1]?.endsWith('/vendor') && args[2]?.endsWith('/gpu_busy_percent'))
+                return '0x8086\n0\n';
             throw new Error('nvidia-smi missing');
         },
     });
@@ -121,10 +117,8 @@ test('rejects AMD sysfs readings outside valid range and reports device error', 
         spawn: async args => {
             if (args[0] === 'find')
                 return '/sys/class/drm/card0/device/gpu_busy_percent\n';
-            if (args[1]?.endsWith('/vendor'))
-                return '0x1002\n';
-            if (args[1]?.endsWith('/gpu_busy_percent'))
-                return '150\n';
+            if (args[1]?.endsWith('/vendor') && args[2]?.endsWith('/gpu_busy_percent'))
+                return '0x1002\n150\n';
             throw new Error('nvidia-smi missing');
         },
     });
