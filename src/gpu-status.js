@@ -44,8 +44,6 @@ export function parseNvidiaSmi(text) {
         if (!fields || fields.length !== 5 || !/^\d+$/.test(fields[0]) || !fields[1])
             return null;
         const utilization = validPercent(fields[2]);
-        if (utilization === null)
-            return null;
         const memoryUsed = /^\d+(?:\.\d+)?$/.test(fields[3]) ? Number(fields[3]) : null;
         const memoryTotal = /^\d+(?:\.\d+)?$/.test(fields[4]) ? Number(fields[4]) : null;
         const memory = memoryUsed !== null && memoryTotal !== null && memoryTotal > 0 &&
@@ -58,7 +56,7 @@ export function parseNvidiaSmi(text) {
             provider: 'NVIDIA',
             utilization,
             memory,
-            state: 'ok',
+            state: utilization === null ? 'error' : 'ok',
         });
     }
     return devices;
@@ -127,20 +125,15 @@ async function readAmdGpuDevices(cockpit) {
     for (const busyPath of paths) {
         const devicePath = busyPath.slice(0, -'gpu_busy_percent'.length);
         try {
-            const [vendor, busy, product] = await Promise.all([
-                spawnText(cockpit, ['cat', devicePath + 'vendor'], 64),
-                spawnText(cockpit, ['cat', busyPath], 64),
-                spawnText(cockpit, ['cat', devicePath + 'product_name'], 256).catch(() => ''),
-            ]);
+            const telemetry = await spawnText(cockpit, ['cat', devicePath + 'vendor', busyPath], 128);
+            const [vendor, busy] = telemetry.trim().split(/\r?\n/);
             if (String(vendor).trim().toLowerCase() !== '0x1002')
                 continue;
             const card = /\/(card\d+)\/device\/$/.exec(devicePath)?.[1] || 'AMD GPU';
-            const name = typeof product === 'string' && product.trim() ? product.trim().slice(0, 100) : card;
             const device = parseAmdGpuBusyPercent(busy, card);
-            if (!device)
-                devices.push({ id: card, name, provider: 'AMDGPU', utilization: null, memory: null, state: 'error' });
-            else
-                devices.push({ ...device, name });
+            devices.push(device || {
+                id: card, name: card, provider: 'AMDGPU', utilization: null, memory: null, state: 'error',
+            });
         } catch (_) {
             devices.push({
                 id: devicePath,
