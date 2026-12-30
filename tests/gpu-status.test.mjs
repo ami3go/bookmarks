@@ -126,3 +126,26 @@ test('rejects AMD sysfs readings outside valid range and reports device error', 
     assert.equal(status.devices[0].state, 'error');
     assert.equal(status.devices[0].utilization, null);
 });
+
+
+test('terminates GPU discovery when streamed command output exceeds the bound', async () => {
+    let closedWith = null;
+    const noisyProcess = {
+        stream(handler) {
+            handler('x'.repeat(4097));
+        },
+        close(problem) {
+            closedWith = problem;
+        },
+        then(resolve, reject) {
+            return Promise.reject(new Error('process terminated')).then(resolve, reject);
+        },
+    };
+    const status = await readGpuStatus({
+        spawn: args => args[0] === 'find'
+            ? noisyProcess
+            : Promise.reject(new Error('nvidia-smi: command not found')),
+    });
+    assert.equal(closedWith, 'terminated');
+    assert.equal(status.state, 'unavailable');
+});
