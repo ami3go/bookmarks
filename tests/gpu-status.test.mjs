@@ -88,7 +88,7 @@ test('detects AMD device using vendor ID and reads its sysfs utilization', async
                 return '/sys/class/drm/card0/device/gpu_busy_percent\n';
             if (args[1]?.endsWith('/vendor') && args[2]?.endsWith('/gpu_busy_percent'))
                 return '0x1002\n63\n';
-            throw new Error('nvidia-smi missing');
+            throw new Error('nvidia-smi: command not found');
         },
     });
     assert.equal(status.state, 'ok');
