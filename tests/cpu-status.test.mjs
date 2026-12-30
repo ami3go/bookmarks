@@ -23,7 +23,7 @@ test('first sample establishes a baseline without reporting utilization', () => 
 
 test('calculates busy percentage from counter deltas', () => {
     const previous = parseProcStat(sample([100, 0, 50, 800, 50, 0, 0, 0]));
-    const current = parseProcStat(sample([120, 0, 60, 890, 60, 0, 0, 0]));
+    const current = parseProcStat(sample([120, 0, 70, 830, 60, 0, 0, 0]));
     const result = calculateCpuUsage(previous, current);
     assert.equal(result.state, 'ok');
     assert.equal(result.utilization, 50);
