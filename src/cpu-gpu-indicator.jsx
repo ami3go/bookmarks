@@ -35,7 +35,7 @@ function GpuStatus({ gpu }) {
                 {gpu.devices.map(device => device.state === 'ok' && Number.isFinite(device.utilization) ? (
                     <ResourceBar
                         key={device.id}
-                        label={gpu.devices.length > 1 ? device.name + ' (' + device.id + ')' : 'GPU'}
+                        label={gpu.devices.length > 1 ? device.name + ' (' + device.id + ')' : device.name || 'GPU'}
                         percent={device.utilization}
                         detail={[
                             device.provider,
