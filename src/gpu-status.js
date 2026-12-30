@@ -66,7 +66,7 @@ export function parseNvidiaSmi(text) {
 }
 
 export function parseAmdGpuBusyPercent(text, identity = 'AMD GPU') {
-    if (typeof text !== 'string' || !/^\s*\d+(?:\.\d+)?\s*$/.test(text))
+    if (typeof text !== 'string' || !/^\s*\d+\s*$/.test(text))
         return null;
     const utilization = validPercent(text.trim());
     return utilization === null ? null : {
@@ -186,7 +186,12 @@ export async function readGpuStatus(cockpit) {
         return { state: 'ok', devices, error: errors.length ? errors.join(' ') : null };
     if (devices.length)
         return { state: 'error', devices, error: errors.join(' ') || 'GPU devices were found but readings were invalid.' };
-    if (amdResult.status === 'fulfilled' && nvidiaResult.status === 'rejected')
+    const nvidiaFailure = nvidiaResult.status === 'rejected' ? nvidiaResult.reason : null;
+    const nvidiaToolMissing = nvidiaFailure && (
+        nvidiaFailure.problem === 'not-found' ||
+        /command not found|executable not found|no such file/i.test(nvidiaFailure.message || '')
+    );
+    if (amdResult.status === 'fulfilled' && nvidiaToolMissing)
         return { state: 'unsupported', devices: [], error: 'No supported GPU telemetry provider was detected. Intel GPU utilization is not currently implemented.' };
     return { state: 'unavailable', devices: [], error: errors.join(' ') || 'GPU telemetry is unavailable.' };
 }
