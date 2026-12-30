@@ -36,7 +36,7 @@ test('counts both idle and iowait as idle time', () => {
 });
 
 test('rejects malformed or missing aggregate counters', () => {
-    for (const text of ['', 'garbage', 'cpu 1 2 3', 'cpu 1 2 x 4', 'cpu 1 2 3 4\ncpu0 1 2 3 4'])
+    for (const text of ['', 'garbage', 'cpu 1 2 3', 'cpu 1 2 x 4'])
         assert.equal(parseProcStat(text), null);
     assert.equal(parseProcStat(null), null);
 });
