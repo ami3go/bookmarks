@@ -36,8 +36,9 @@ if (!dom.window.matchMedia) {
 const { act, cleanup, fireEvent, render, screen, waitFor } = await import('@testing-library/react');
 const { CpuGpuIndicator } = await import('../src/cpu-gpu-indicator.jsx');
 
-function installHost({ amd = true } = {}) {
+function installHost({ amd = true, failGpuAfter = false } = {}) {
     let cpuReads = 0;
+    let gpuFinds = 0;
     const calls = [];
     window.cockpit = {
         spawn: async args => {
@@ -48,8 +49,12 @@ function installHost({ amd = true } = {}) {
                     ? 'cpu 100 0 50 800 50 0 0 0\n'
                     : 'cpu 120 0 70 830 60 0 0 0\n';
             }
-            if (args[0] === 'find')
+            if (args[0] === 'find') {
+                gpuFinds++;
+                if (failGpuAfter && gpuFinds > 1)
+                    throw new Error('DRM sysfs read failed');
                 return amd ? '/sys/class/drm/card0/device/gpu_busy_percent\n' : '';
+            }
             if (args[1]?.endsWith('/vendor') && args[2]?.endsWith('/gpu_busy_percent'))
                 return '0x1002\n63\n';
             if (args[0] === 'nvidia-smi')
@@ -125,4 +130,15 @@ test('component cleanup stops future polling', async () => {
     mock.timers.tick(15000);
     await flush();
     assert.equal(calls.length, before);
+});
+
+
+test('retains last good GPU value as stale after provider failure while CPU keeps polling', async () => {
+    mock.timers.enable({ apis: ['setInterval'] });
+    installHost({ failGpuAfter: true });
+    render(<CpuGpuIndicator />);
+    assert.ok(await screen.findByText(/GPU 63%/));
+    mock.timers.tick(5000);
+    await waitFor(() => assert.ok(screen.getByText(/stale reading/)));
+    assert.ok(screen.getByRole('progressbar', { name: 'CPU utilization' }));
 });
