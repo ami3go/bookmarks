@@ -49,6 +49,8 @@ function installHost({ amd = true, failGpuAfter = false } = {}) {
                     ? 'cpu 100 0 50 800 50 0 0 0\n'
                     : 'cpu 120 0 70 830 60 0 0 0\n';
             }
+            if (args[1] === '/sys/class')
+                return amd ? '/sys/class/drm/card0\n' : '';
             if (args[0] === 'find') {
                 gpuFinds++;
                 if (failGpuAfter && gpuFinds > 1)
@@ -87,6 +89,7 @@ test('renders GPU provider utilization and CPU after the baseline sample', async
     await waitFor(() => assert.ok(screen.getByRole('progressbar', { name: 'CPU utilization' })));
     assert.equal(screen.getByRole('progressbar', { name: 'CPU utilization' }).getAttribute('aria-valuenow'), '50');
     assert.ok(screen.getByRole('progressbar', { name: 'card0 utilization' }));
+    assert.equal(screen.queryByText(/NVIDIA telemetry/), null);
     assert.ok(calls.some(args => args[0] === 'find'));
 });
 

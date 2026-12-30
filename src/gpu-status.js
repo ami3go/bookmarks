@@ -122,9 +122,20 @@ async function spawnText(cockpit, args, limit = MAX_DISCOVERY_OUTPUT) {
 }
 
 async function readAmdGpuDevices(cockpit) {
+    // Never follow symlinks recursively here: sysfs links back to its own
+    // parents, and find exits with an error on such loops. List the cards first,
+    // then look directly inside each card's device directory. Searching from
+    // /sys/class also succeeds on hosts that have no DRM subsystem at all.
+    const cardList = await spawnText(cockpit, [
+        'find', '/sys/class', '-maxdepth', '2',
+        '-path', '/sys/class/drm/card[0-9]*', '!', '-name', '*-*', '-print',
+    ]);
+    const cards = cardList.split(/\r?\n/).filter(path => /^\/sys\/class\/drm\/card\d+$/.test(path));
+    if (!cards.length)
+        return [];
     const output = await spawnText(cockpit, [
-        'find', '-L', '/sys/class/drm', '-maxdepth', '4', '-type', 'f',
-        '-name', 'gpu_busy_percent', '-print',
+        'find', ...cards.map(card => card + '/device/'),
+        '-maxdepth', '1', '-name', 'gpu_busy_percent', '-print',
     ]);
     if (typeof output !== 'string' || output.length > MAX_DISCOVERY_OUTPUT)
         throw new Error('AMDGPU discovery output was invalid or exceeded its limit.');
@@ -182,24 +193,25 @@ export async function readGpuStatus(cockpit) {
     ]);
     const devices = [];
     const errors = [];
+    // A host without nvidia-smi simply has no NVIDIA provider; that is not an error.
+    const nvidiaFailure = nvidiaResult.status === 'rejected' ? nvidiaResult.reason : null;
+    const nvidiaToolMissing = nvidiaFailure && (
+        nvidiaFailure.problem === 'not-found' ||
+        /command not found|executable not found|no such file/i.test(nvidiaFailure.message || '')
+    );
     if (amdResult.status === 'fulfilled')
         devices.push(...amdResult.value);
     else
         errors.push('AMDGPU sysfs telemetry could not be read.');
     if (nvidiaResult.status === 'fulfilled')
         devices.push(...nvidiaResult.value);
-    else
+    else if (!nvidiaToolMissing)
         errors.push('NVIDIA telemetry could not be read.');
 
     if (devices.some(device => device.state === 'ok'))
         return { state: 'ok', devices, error: errors.length ? errors.join(' ') : null, sampledAt: Date.now() };
     if (devices.length)
         return { state: 'error', devices, error: errors.join(' ') || 'GPU devices were found but readings were invalid.', sampledAt: Date.now() };
-    const nvidiaFailure = nvidiaResult.status === 'rejected' ? nvidiaResult.reason : null;
-    const nvidiaToolMissing = nvidiaFailure && (
-        nvidiaFailure.problem === 'not-found' ||
-        /command not found|executable not found|no such file/i.test(nvidiaFailure.message || '')
-    );
     if (amdResult.status === 'fulfilled' && nvidiaToolMissing)
         return { state: 'unsupported', devices: [], error: 'No supported GPU telemetry provider was detected. Intel GPU utilization is not currently implemented.', sampledAt: Date.now() };
     if (nvidiaFailure && /returned invalid|output exceeded its limit/i.test(nvidiaFailure.message || ''))
