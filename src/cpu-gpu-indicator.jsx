@@ -44,7 +44,11 @@ function GpuStatus({ gpu }) {
                     key={device.id}
                     label={gpu.devices.length > 1 ? device.name : 'GPU'}
                     percent={device.utilization}
-                    detail={gpu.state === 'stale' ? 'stale reading' : device.provider}
+                    detail={[
+                        device.provider,
+                        device.memory ? device.memory.usedMiB + ' / ' + device.memory.totalMiB + ' MiB memory' : null,
+                        gpu.state === 'stale' ? 'stale reading' : null,
+                    ].filter(Boolean).join(', ')}
                 />
             ) : (
                 <span className="bookmarks-resource-state" key={device.id} role="status">
@@ -62,44 +66,61 @@ export function CpuGpuIndicator() {
 
     useEffect(() => {
         let active = true;
-        let pending = false;
+        let cpuPending = false;
+        let gpuPending = false;
         let previousCpuSample = null;
         let lastGoodGpu = null;
 
-        const refresh = async () => {
-            if (!active || pending || document.hidden)
+        const refreshCpu = async () => {
+            if (!active || cpuPending || document.hidden)
                 return;
-            pending = true;
+            cpuPending = true;
             try {
-                const [cpuResult, gpuResult] = await Promise.all([
-                    readCpuStatus(window.cockpit, previousCpuSample),
-                    readGpuStatus(window.cockpit),
-                ]);
+                const result = await readCpuStatus(window.cockpit, previousCpuSample);
                 if (!active)
                     return;
-                if (cpuResult.sample)
-                    previousCpuSample = cpuResult.sample;
-                setCpu(cpuResult);
-                if (gpuResult.state === 'ok') {
-                    lastGoodGpu = gpuResult;
-                    setGpu(gpuResult);
-                } else if (lastGoodGpu) {
-                    setGpu({ ...lastGoodGpu, state: 'stale', error: gpuResult.error || 'Latest GPU sample failed.' });
-                } else {
-                    setGpu(gpuResult);
-                }
+                if (result.sample)
+                    previousCpuSample = result.sample;
+                setCpu(result);
             } catch (_) {
-                if (active) {
+                if (active)
                     setCpu({ state: 'error', error: 'CPU telemetry failed.' });
-                    setGpu(previous => previous.state === 'ok'
-                        ? { ...previous, state: 'stale', error: 'Latest GPU sample failed.' }
-                        : { state: 'error', devices: [], error: 'GPU telemetry failed.' });
-                }
             } finally {
-                pending = false;
+                cpuPending = false;
             }
         };
 
+        const refreshGpu = async () => {
+            if (!active || gpuPending || document.hidden)
+                return;
+            gpuPending = true;
+            try {
+                const result = await readGpuStatus(window.cockpit);
+                if (!active)
+                    return;
+                if (result.state === 'ok') {
+                    lastGoodGpu = result;
+                    setGpu(result);
+                } else if (lastGoodGpu) {
+                    setGpu({ ...lastGoodGpu, state: 'stale', error: result.error || 'Latest GPU sample failed.' });
+                } else {
+                    setGpu(result);
+                }
+            } catch (_) {
+                if (active) {
+                    setGpu(lastGoodGpu
+                        ? { ...lastGoodGpu, state: 'stale', error: 'Latest GPU sample failed.' }
+                        : { state: 'error', devices: [], error: 'GPU telemetry failed.' });
+                }
+            } finally {
+                gpuPending = false;
+            }
+        };
+
+        const refresh = () => {
+            refreshCpu();
+            refreshGpu();
+        };
         const onVisibilityChange = () => {
             if (!document.hidden)
                 refresh();
