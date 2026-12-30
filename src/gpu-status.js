@@ -84,7 +84,7 @@ async function spawnText(cockpit, args) {
 
 async function readAmdGpuDevices(cockpit) {
     const output = await spawnText(cockpit, [
-        'find', '/sys/class/drm', '-maxdepth', '4', '-type', 'f',
+        'find', '-L', '/sys/class/drm', '-maxdepth', '4', '-type', 'f',
         '-name', 'gpu_busy_percent', '-print',
     ]);
     if (typeof output !== 'string' || output.length > MAX_DISCOVERY_OUTPUT)
