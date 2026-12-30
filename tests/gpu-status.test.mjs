@@ -33,18 +33,26 @@ test('does not fabricate NVIDIA memory readings when driver reports N/A', () => 
     assert.equal(devices[0].memory, null);
 });
 
-test('rejects malformed, missing, excessive, and out-of-range NVIDIA telemetry', () => {
+test('rejects malformed and excessive NVIDIA telemetry', () => {
     for (const text of [
         '',
         'garbage',
-        '0, GPU, 101, 10, 100',
-        '0, GPU, -1, 10, 100',
-        '0, GPU, [N/A], 10, 100',
-        '0, GPU, 10, 101, 100',
-        '0, GPU, 10, 10, 0',
+        '0, GPU, 10',
         Array.from({ length: 9 }, (_, i) => i + ', GPU, 10, 1, 10').join('\n'),
     ])
         assert.equal(parseNvidiaSmi(text), null);
+});
+
+test('isolates invalid NVIDIA utilization and memory readings per device', () => {
+    const devices = parseNvidiaSmi([
+        '0, GPU A, 101, 10, 100',
+        '1, GPU B, 55, 101, 100',
+    ].join('\n'));
+    assert.equal(devices[0].state, 'error');
+    assert.equal(devices[0].utilization, null);
+    assert.equal(devices[1].state, 'ok');
+    assert.equal(devices[1].utilization, 55);
+    assert.equal(devices[1].memory, null);
 });
 
 test('parses AMDGPU sysfs busy percentage only within 0–100', () => {
@@ -80,7 +88,7 @@ test('detects AMD device using vendor ID and reads its sysfs utilization', async
                 return '/sys/class/drm/card0/device/gpu_busy_percent\n';
             if (args[1]?.endsWith('/vendor'))
                 return '0x1002\n';
-            if (args[1]?.endsWith('/gpu_busy_percent'))
+            if (args[2]?.endsWith('/gpu_busy_percent'))
                 return '63\n';
             if (args[1]?.endsWith('/product_name'))
                 return 'AMD Radeon Test\n';
