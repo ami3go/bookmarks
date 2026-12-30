@@ -109,6 +109,7 @@ test('detects AMD device using vendor ID and reads its sysfs utilization', async
     assert.equal(status.devices[0].provider, 'AMDGPU');
     assert.equal(status.devices[0].utilization, 63);
     assert.equal(status.devices[0].name, 'card0');
+    assert.ok(Number.isFinite(status.sampledAt));
 });
 
 test('ignores non-AMD DRM devices and does not report them as AMD telemetry', async () => {
