@@ -149,7 +149,7 @@ async function readAmdGpuDevices(cockpit) {
         } catch (_) {
             devices.push({
                 id: devicePath,
-                name: devicePath.split('/').filter(Boolean).at(-2) || 'AMD GPU',
+                name: devicePath.split('/').filter(Boolean).slice(-2, -1)[0] || 'AMD GPU',
                 provider: 'AMDGPU',
                 utilization: null,
                 memory: null,
