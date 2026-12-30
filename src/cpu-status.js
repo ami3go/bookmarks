@@ -57,9 +57,9 @@ export async function readCpuStatus(cockpit, previousSample = null) {
         const text = await cockpit.spawn(['head', '-n', '1', '/proc/stat'], { err: 'ignore' });
         const sample = parseProcStat(text);
         if (!sample)
-            return { state: 'error', error: 'Could not parse /proc/stat.' };
-        return { ...calculateCpuUsage(previousSample, sample), sample };
+            return { state: 'error', error: 'Could not parse /proc/stat.', sampledAt: Date.now() };
+        return { ...calculateCpuUsage(previousSample, sample), sample, sampledAt: Date.now() };
     } catch (error) {
-        return { state: 'error', error: error?.message || 'Could not read /proc/stat.' };
+        return { state: 'error', error: error?.message || 'Could not read /proc/stat.', sampledAt: Date.now() };
     }
 }
