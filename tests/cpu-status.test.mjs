@@ -67,7 +67,7 @@ test('reads /proc/stat through Cockpit spawn with argument array', async () => {
             return sample([10, 0, 5, 80, 5, 0, 0, 0]);
         },
     });
-    assert.deepEqual(calls, [{ args: ['cat', '/proc/stat'], options: { err: 'ignore' } }]);
+    assert.deepEqual(calls, [{ args: ['head', '-n', '1', '/proc/stat'], options: { err: 'ignore' } }]);
     assert.equal(result.state, 'baseline');
 });
 
