@@ -28,38 +28,39 @@ function ResourceBar({ label, percent, detail }) {
 function GpuStatus({ gpu }) {
     if (!gpu || gpu.state === 'loading')
         return <span className="bookmarks-resource-state" role="status">GPU telemetry loading…</span>;
-    if (gpu.state !== 'ok' && gpu.state !== 'stale') {
-        const labels = {
-            unsupported: 'GPU telemetry unsupported',
-            unavailable: 'GPU telemetry unavailable',
-            error: 'GPU telemetry error',
-        };
-        return <span className="bookmarks-resource-state" role="status">{labels[gpu.state] || 'GPU telemetry unavailable'}</span>;
+
+    if (gpu.devices?.length) {
+        return (
+            <>
+                {gpu.devices.map(device => device.state === 'ok' && Number.isFinite(device.utilization) ? (
+                    <ResourceBar
+                        key={device.id}
+                        label={gpu.devices.length > 1 ? device.name + ' (' + device.id + ')' : 'GPU'}
+                        percent={device.utilization}
+                        detail={[
+                            device.provider,
+                            device.memory ? device.memory.usedMiB + ' / ' + device.memory.totalMiB + ' MiB memory' : null,
+                            gpu.state === 'stale' ? 'stale reading' : null,
+                        ].filter(Boolean).join(', ')}
+                    />
+                ) : (
+                    <span className="bookmarks-resource-state" key={device.id} role="status">
+                        {device.name} ({device.id}): telemetry error
+                    </span>
+                ))}
+                {gpu.error && <span className="bookmarks-resource-state" role="status">{gpu.error}</span>}
+            </>
+        );
     }
 
-    return (
-        <>
-            {gpu.devices.map(device => device.state === 'ok' && Number.isFinite(device.utilization) ? (
-                <ResourceBar
-                    key={device.id}
-                    label={gpu.devices.length > 1 ? device.name : 'GPU'}
-                    percent={device.utilization}
-                    detail={[
-                        device.provider,
-                        device.memory ? device.memory.usedMiB + ' / ' + device.memory.totalMiB + ' MiB memory' : null,
-                        gpu.state === 'stale' ? 'stale reading' : null,
-                    ].filter(Boolean).join(', ')}
-                />
-            ) : (
-                <span className="bookmarks-resource-state" key={device.id} role="status">
-                    {device.name}: telemetry error
-                </span>
-            ))}
-            {gpu.error && <span className="bookmarks-resource-state" role="status">{gpu.error}</span>}
-        </>
-    );
+    const labels = {
+        unsupported: 'GPU telemetry unsupported',
+        unavailable: 'GPU telemetry unavailable',
+        error: 'GPU telemetry error',
+        stale: 'GPU telemetry stale',
+    };
+    return <span className="bookmarks-resource-state" role="status">{labels[gpu.state] || 'GPU telemetry unavailable'}</span>;
 }
-
 export function CpuGpuIndicator() {
     const [cpu, setCpu] = useState({ state: 'loading' });
     const [gpu, setGpu] = useState({ state: 'loading', devices: [] });
