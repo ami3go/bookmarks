@@ -1,0 +1,126 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { parseAmdGpuBusyPercent, parseNvidiaSmi, readGpuStatus } from '../src/gpu-status.js';
+
+test('parses one NVIDIA GPU with utilization and memory readings', () => {
+    const devices = parseNvidiaSmi('0, NVIDIA GeForce RTX, 42, 1024, 8192\n');
+    assert.equal(devices.length, 1);
+    assert.deepEqual(devices[0], {
+        id: 'nvidia-0',
+        name: 'NVIDIA GeForce RTX',
+        provider: 'NVIDIA',
+        utilization: 42,
+        memory: { usedMiB: 1024, totalMiB: 8192 },
+        state: 'ok',
+    });
+});
+
+test('parses multiple NVIDIA devices independently without averaging', () => {
+    const devices = parseNvidiaSmi('0, GPU A, 10, 100, 1000\n1, GPU B, 90, 900, 1000\n');
+    assert.equal(devices.length, 2);
+    assert.deepEqual(devices.map(device => device.utilization), [10, 90]);
+});
+
+test('supports quoted CSV device names containing commas', () => {
+    const devices = parseNvidiaSmi('0, "NVIDIA, Special Edition", 55, 10, 100\n');
+    assert.equal(devices[0].name, 'NVIDIA, Special Edition');
+});
+
+test('does not fabricate NVIDIA memory readings when driver reports N/A', () => {
+    const devices = parseNvidiaSmi('0, NVIDIA GPU, 0, [N/A], [N/A]\n');
+    assert.equal(devices[0].utilization, 0);
+    assert.equal(devices[0].memory, null);
+});
+
+test('rejects malformed, missing, excessive, and out-of-range NVIDIA telemetry', () => {
+    for (const text of [
+        '',
+        'garbage',
+        '0, GPU, 101, 10, 100',
+        '0, GPU, -1, 10, 100',
+        '0, GPU, [N/A], 10, 100',
+        '0, GPU, 10, 101, 100',
+        '0, GPU, 10, 10, 0',
+        Array.from({ length: 9 }, (_, i) => i + ', GPU, 10, 1, 10').join('\n'),
+    ])
+        assert.equal(parseNvidiaSmi(text), null);
+});
+
+test('parses AMDGPU sysfs busy percentage only within 0–100', () => {
+    assert.equal(parseAmdGpuBusyPercent('37\n', 'card0').utilization, 37);
+    assert.equal(parseAmdGpuBusyPercent('0', 'card1').utilization, 0);
+    for (const text of ['101', '-1', 'NaN', '12 percent', ''])
+        assert.equal(parseAmdGpuBusyPercent(text), null);
+});
+
+test('reports unsupported telemetry when no provider interface is detected', async () => {
+    const status = await readGpuStatus({
+        spawn: async args => {
+            if (args[0] === 'find')
+                return '';
+            throw new Error('nvidia-smi: command not found');
+        },
+    });
+    assert.equal(status.state, 'unsupported');
+    assert.deepEqual(status.devices, []);
+});
+
+test('reports unavailable when provider discovery itself fails', async () => {
+    const status = await readGpuStatus({
+        spawn: async () => { throw new Error('permission denied'); },
+    });
+    assert.equal(status.state, 'unavailable');
+});
+
+test('detects AMD device using vendor ID and reads its sysfs utilization', async () => {
+    const status = await readGpuStatus({
+        spawn: async args => {
+            if (args[0] === 'find')
+                return '/sys/class/drm/card0/device/gpu_busy_percent\n';
+            if (args[1]?.endsWith('/vendor'))
+                return '0x1002\n';
+            if (args[1]?.endsWith('/gpu_busy_percent'))
+                return '63\n';
+            if (args[1]?.endsWith('/product_name'))
+                return 'AMD Radeon Test\n';
+            throw new Error('nvidia-smi missing');
+        },
+    });
+    assert.equal(status.state, 'ok');
+    assert.equal(status.devices.length, 1);
+    assert.equal(status.devices[0].provider, 'AMDGPU');
+    assert.equal(status.devices[0].utilization, 63);
+    assert.equal(status.devices[0].name, 'AMD Radeon Test');
+});
+
+test('ignores non-AMD DRM devices and does not report them as AMD telemetry', async () => {
+    const status = await readGpuStatus({
+        spawn: async args => {
+            if (args[0] === 'find')
+                return '/sys/class/drm/card0/device/gpu_busy_percent\n';
+            if (args[1]?.endsWith('/vendor'))
+                return '0x8086\n';
+            throw new Error('nvidia-smi missing');
+        },
+    });
+    assert.equal(status.state, 'unsupported');
+    assert.deepEqual(status.devices, []);
+});
+
+test('rejects AMD sysfs readings outside valid range and reports device error', async () => {
+    const status = await readGpuStatus({
+        spawn: async args => {
+            if (args[0] === 'find')
+                return '/sys/class/drm/card0/device/gpu_busy_percent\n';
+            if (args[1]?.endsWith('/vendor'))
+                return '0x1002\n';
+            if (args[1]?.endsWith('/gpu_busy_percent'))
+                return '150\n';
+            throw new Error('nvidia-smi missing');
+        },
+    });
+    assert.equal(status.state, 'error');
+    assert.equal(status.devices[0].state, 'error');
+    assert.equal(status.devices[0].utilization, null);
+});
