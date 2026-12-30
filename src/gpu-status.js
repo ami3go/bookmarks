@@ -174,7 +174,7 @@ async function readNvidiaGpuDevices(cockpit) {
 
 export async function readGpuStatus(cockpit) {
     if (!cockpit || typeof cockpit.spawn !== 'function')
-        return { state: 'unavailable', devices: [], error: 'Cockpit host telemetry API is unavailable.' };
+        return { state: 'unavailable', devices: [], error: 'Cockpit host telemetry API is unavailable.', sampledAt: Date.now() };
 
     const [amdResult, nvidiaResult] = await Promise.allSettled([
         readAmdGpuDevices(cockpit),
@@ -192,17 +192,17 @@ export async function readGpuStatus(cockpit) {
         errors.push('NVIDIA telemetry could not be read.');
 
     if (devices.some(device => device.state === 'ok'))
-        return { state: 'ok', devices, error: errors.length ? errors.join(' ') : null };
+        return { state: 'ok', devices, error: errors.length ? errors.join(' ') : null, sampledAt: Date.now() };
     if (devices.length)
-        return { state: 'error', devices, error: errors.join(' ') || 'GPU devices were found but readings were invalid.' };
+        return { state: 'error', devices, error: errors.join(' ') || 'GPU devices were found but readings were invalid.', sampledAt: Date.now() };
     const nvidiaFailure = nvidiaResult.status === 'rejected' ? nvidiaResult.reason : null;
     const nvidiaToolMissing = nvidiaFailure && (
         nvidiaFailure.problem === 'not-found' ||
         /command not found|executable not found|no such file/i.test(nvidiaFailure.message || '')
     );
     if (amdResult.status === 'fulfilled' && nvidiaToolMissing)
-        return { state: 'unsupported', devices: [], error: 'No supported GPU telemetry provider was detected. Intel GPU utilization is not currently implemented.' };
+        return { state: 'unsupported', devices: [], error: 'No supported GPU telemetry provider was detected. Intel GPU utilization is not currently implemented.', sampledAt: Date.now() };
     if (nvidiaFailure && /returned invalid|output exceeded its limit/i.test(nvidiaFailure.message || ''))
-        return { state: 'error', devices: [], error: nvidiaFailure.message };
-    return { state: 'unavailable', devices: [], error: errors.join(' ') || 'GPU telemetry is unavailable.' };
+        return { state: 'error', devices: [], error: nvidiaFailure.message, sampledAt: Date.now() };
+    return { state: 'unavailable', devices: [], error: errors.join(' ') || 'GPU telemetry is unavailable.', sampledAt: Date.now() };
 }
