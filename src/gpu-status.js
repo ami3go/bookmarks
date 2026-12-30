@@ -1,0 +1,165 @@
+const MAX_GPU_DEVICES = 8;
+const MAX_DISCOVERY_OUTPUT = 4096;
+
+function validPercent(value) {
+    const number = Number(value);
+    return Number.isFinite(number) && number >= 0 && number <= 100 ? number : null;
+}
+
+function parseCsvLine(line) {
+    const fields = [];
+    let field = '';
+    let quoted = false;
+    for (let index = 0; index < line.length; index++) {
+        const character = line[index];
+        if (character === '"') {
+            if (quoted && line[index + 1] === '"') {
+                field += '"';
+                index++;
+            } else {
+                quoted = !quoted;
+            }
+        } else if (character === ',' && !quoted) {
+            fields.push(field.trim());
+            field = '';
+        } else {
+            field += character;
+        }
+    }
+    if (quoted)
+        return null;
+    fields.push(field.trim());
+    return fields;
+}
+
+export function parseNvidiaSmi(text) {
+    if (typeof text !== 'string' || text.length === 0 || text.length > MAX_DISCOVERY_OUTPUT)
+        return null;
+    const lines = text.trim().split(/\r?\n/);
+    if (!lines.length || lines.length > MAX_GPU_DEVICES)
+        return null;
+    const devices = [];
+    for (const line of lines) {
+        const fields = parseCsvLine(line);
+        if (!fields || fields.length !== 5 || !/^\d+$/.test(fields[0]) || !fields[1])
+            return null;
+        const utilization = validPercent(fields[2]);
+        if (utilization === null)
+            return null;
+        const memoryUsed = /^\d+(?:\.\d+)?$/.test(fields[3]) ? Number(fields[3]) : null;
+        const memoryTotal = /^\d+(?:\.\d+)?$/.test(fields[4]) ? Number(fields[4]) : null;
+        const memory = memoryUsed !== null && memoryTotal !== null && memoryTotal > 0 &&
+            memoryUsed >= 0 && memoryUsed <= memoryTotal
+            ? { usedMiB: memoryUsed, totalMiB: memoryTotal }
+            : null;
+        devices.push({
+            id: 'nvidia-' + fields[0],
+            name: fields[1],
+            provider: 'NVIDIA',
+            utilization,
+            memory,
+            state: 'ok',
+        });
+    }
+    return devices;
+}
+
+export function parseAmdGpuBusyPercent(text, identity = 'AMD GPU') {
+    if (typeof text !== 'string' || !/^\s*\d+(?:\.\d+)?\s*$/.test(text))
+        return null;
+    const utilization = validPercent(text.trim());
+    return utilization === null ? null : {
+        id: identity,
+        name: identity,
+        provider: 'AMDGPU',
+        utilization,
+        memory: null,
+        state: 'ok',
+    };
+}
+
+async function spawnText(cockpit, args) {
+    return cockpit.spawn(args, { err: 'ignore' });
+}
+
+async function readAmdGpuDevices(cockpit) {
+    const output = await spawnText(cockpit, [
+        'find', '/sys/class/drm', '-maxdepth', '4', '-type', 'f',
+        '-name', 'gpu_busy_percent', '-print',
+    ]);
+    if (typeof output !== 'string' || output.length > MAX_DISCOVERY_OUTPUT)
+        throw new Error('AMDGPU discovery output was invalid or exceeded its limit.');
+    const paths = [...new Set(output.split(/\r?\n/).filter(path =>
+        /^\/sys\/class\/drm\/card\d+\/device\/gpu_busy_percent$/.test(path)
+    ))].slice(0, MAX_GPU_DEVICES);
+    const devices = [];
+    for (const busyPath of paths) {
+        const devicePath = busyPath.slice(0, -'gpu_busy_percent'.length);
+        try {
+            const [vendor, busy, product] = await Promise.all([
+                spawnText(cockpit, ['cat', devicePath + 'vendor']),
+                spawnText(cockpit, ['cat', busyPath]),
+                spawnText(cockpit, ['cat', devicePath + 'product_name']).catch(() => ''),
+            ]);
+            if (String(vendor).trim().toLowerCase() !== '0x1002')
+                continue;
+            const card = /\/(card\d+)\/device\/$/.exec(devicePath)?.[1] || 'AMD GPU';
+            const name = typeof product === 'string' && product.trim() ? product.trim().slice(0, 100) : card;
+            const device = parseAmdGpuBusyPercent(busy, card);
+            if (!device)
+                devices.push({ id: card, name, provider: 'AMDGPU', utilization: null, memory: null, state: 'error' });
+            else
+                devices.push({ ...device, name });
+        } catch (_) {
+            devices.push({
+                id: devicePath,
+                name: devicePath.split('/').filter(Boolean).at(-2) || 'AMD GPU',
+                provider: 'AMDGPU',
+                utilization: null,
+                memory: null,
+                state: 'error',
+            });
+        }
+    }
+    return devices;
+}
+
+async function readNvidiaGpuDevices(cockpit) {
+    const output = await spawnText(cockpit, [
+        'nvidia-smi',
+        '--query-gpu=index,name,utilization.gpu,memory.used,memory.total',
+        '--format=csv,noheader,nounits',
+    ]);
+    const devices = parseNvidiaSmi(output);
+    if (!devices)
+        throw new Error('nvidia-smi returned invalid or unsupported telemetry.');
+    return devices;
+}
+
+export async function readGpuStatus(cockpit) {
+    if (!cockpit || typeof cockpit.spawn !== 'function')
+        return { state: 'unavailable', devices: [], error: 'Cockpit host telemetry API is unavailable.' };
+
+    const [amdResult, nvidiaResult] = await Promise.allSettled([
+        readAmdGpuDevices(cockpit),
+        readNvidiaGpuDevices(cockpit),
+    ]);
+    const devices = [];
+    const errors = [];
+    if (amdResult.status === 'fulfilled')
+        devices.push(...amdResult.value);
+    else
+        errors.push('AMDGPU sysfs telemetry could not be read.');
+    if (nvidiaResult.status === 'fulfilled')
+        devices.push(...nvidiaResult.value);
+    else
+        errors.push('NVIDIA telemetry could not be read.');
+
+    if (devices.some(device => device.state === 'ok'))
+        return { state: 'ok', devices, error: errors.length ? errors.join(' ') : null };
+    if (devices.length)
+        return { state: 'error', devices, error: errors.join(' ') || 'GPU devices were found but readings were invalid.' };
+    if (amdResult.status === 'fulfilled' && nvidiaResult.status === 'rejected')
+        return { state: 'unsupported', devices: [], error: 'No supported GPU telemetry provider was detected. Intel GPU utilization is not currently implemented.' };
+    return { state: 'unavailable', devices: [], error: errors.join(' ') || 'GPU telemetry is unavailable.' };
+}
