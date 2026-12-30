@@ -92,6 +92,11 @@ async function spawnText(cockpit, args, limit = MAX_DISCOVERY_OUTPUT) {
 
     let output = '';
     let exceeded = false;
+    let timedOut = false;
+    const timeout = setTimeout(() => {
+        timedOut = true;
+        process.close('terminated');
+    }, 3000);
     process.stream(chunk => {
         if (typeof chunk !== 'string' || output.length + chunk.length > limit) {
             exceeded = true;
@@ -104,11 +109,15 @@ async function spawnText(cockpit, args, limit = MAX_DISCOVERY_OUTPUT) {
     try {
         await process;
     } catch (error) {
-        if (!exceeded)
+        if (!exceeded && !timedOut)
             throw error;
+    } finally {
+        clearTimeout(timeout);
     }
     if (exceeded)
         throw new Error('GPU telemetry command output exceeded its limit.');
+    if (timedOut)
+        throw new Error('GPU telemetry command timed out.');
     return output;
 }
 
