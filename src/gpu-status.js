@@ -2,6 +2,8 @@ const MAX_GPU_DEVICES = 8;
 const MAX_DISCOVERY_OUTPUT = 4096;
 
 function validPercent(value) {
+    if (typeof value !== 'string' || !/^\d+(?:\.\d+)?$/.test(value.trim()))
+        return null;
     const number = Number(value);
     return Number.isFinite(number) && number >= 0 && number <= 100 ? number : null;
 }
@@ -46,7 +48,8 @@ export function parseNvidiaSmi(text) {
         const utilization = validPercent(fields[2]);
         const memoryUsed = /^\d+(?:\.\d+)?$/.test(fields[3]) ? Number(fields[3]) : null;
         const memoryTotal = /^\d+(?:\.\d+)?$/.test(fields[4]) ? Number(fields[4]) : null;
-        const memory = memoryUsed !== null && memoryTotal !== null && memoryTotal > 0 &&
+        const memory = memoryUsed !== null && memoryTotal !== null &&
+            Number.isFinite(memoryUsed) && Number.isFinite(memoryTotal) && memoryTotal > 0 &&
             memoryUsed >= 0 && memoryUsed <= memoryTotal
             ? { usedMiB: memoryUsed, totalMiB: memoryTotal }
             : null;
