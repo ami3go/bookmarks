@@ -54,7 +54,7 @@ export async function readCpuStatus(cockpit, previousSample = null) {
     try {
         if (!cockpit || typeof cockpit.spawn !== 'function')
             throw new Error('Cockpit host telemetry API is unavailable.');
-        const text = await cockpit.spawn(['cat', '/proc/stat'], { err: 'ignore' });
+        const text = await cockpit.spawn(['head', '-n', '1', '/proc/stat'], { err: 'ignore' });
         const sample = parseProcStat(text);
         if (!sample)
             return { state: 'error', error: 'Could not parse /proc/stat.' };
