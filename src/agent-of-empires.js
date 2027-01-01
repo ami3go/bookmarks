@@ -1,22 +1,19 @@
+import { AGENT_OF_EMPIRES_DEFAULT_PORT, suggestAgentOfEmpiresPort } from './application-launcher-ports.js';
+import { hostLooksLikeIp, isLoopbackHost, isLoopbackOrWildcardHost, stripHostBrackets } from './host-address.js';
 import { cleanLauncherText, resolveExecutablePath, sleep } from './launcher-runtime.js';
-
-export const AGENT_OF_EMPIRES_DEFAULT_PORT = 8080;
+import { parseListeningTcpPorts } from './tcp-ports.js';
 
 function commandBasename(value) {
     return cleanLauncherText(value).split('/').pop()?.toLowerCase() || '';
 }
 
-function stripHostBrackets(value) {
-    return String(value || '').trim().replace(/^\[|\]$/g, '');
-}
-
-function hostnameLooksLikeIp(value) {
-    const host = stripHostBrackets(value).split('%')[0];
-    if (!host)
-        return false;
-    if (host.includes(':'))
-        return /^[0-9a-f:.]+$/i.test(host);
-    return /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host);
+// Arguments are stored one per line, but a user can type flags on the same line
+// as the subcommand ("serve --dangerously-allow-plaintext-remote"). The native
+// AoE start builds its own argv, so match the subcommand by its first token;
+// otherwise such a launcher falls into the generic systemd path, which passes
+// the joined line as one invalid argv element and never starts the daemon.
+function firstArgumentToken(value) {
+    return cleanLauncherText(value).split(/\s+/)[0] || '';
 }
 
 function launcher(service) {
@@ -33,9 +30,9 @@ export function isAgentOfEmpiresService(service) {
     const args = Array.isArray(app.args) ? app.args : [];
     const urlArgs = Array.isArray(app.urlArgs) ? app.urlArgs : [];
     return commandBasename(app.command) === 'aoe'
-        && args[0] === 'serve'
+        && firstArgumentToken(args[0]) === 'serve'
         && commandBasename(app.urlCommand || app.command) === 'aoe'
-        && urlArgs[0] === 'url';
+        && firstArgumentToken(urlArgs[0]) === 'url';
 }
 
 async function aoeExecutable(cockpit, service) {
@@ -55,9 +52,7 @@ function extractFirstUrl(output) {
 
 export function rewriteAgentOfEmpiresUrl(value, hostname) {
     const parsed = new URL(value);
-    const current = stripHostBrackets(parsed.hostname).toLowerCase();
-    const local = current === 'localhost' || current === '0.0.0.0' || current === '::' || current === '::1' || current.startsWith('127.');
-    if (!local)
+    if (!isLoopbackOrWildcardHost(parsed.hostname))
         return parsed.toString();
 
     const host = stripHostBrackets(hostname);
@@ -83,6 +78,31 @@ async function aoeRunningWithExecutable(cockpit, executable) {
     } catch (_) {
         return false;
     }
+}
+
+// Cockpit starts commands with a bare system PATH. Put the folder `aoe` lives in
+// first so the daemon finds the same agent CLIs (for example `claude`) the user
+// installed next to it, not an older copy in /usr/local/bin.
+function daemonPath(executable) {
+    const dir = String(executable || '').includes('/') ? String(executable).replace(/\/[^/]*$/, '') : '';
+    const base = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
+    return `PATH=${dir ? `${dir}:` : ''}${base}`;
+}
+
+// A saved port can be taken by something else after the launcher was created
+// (for example a Docker container publishing it). Starting on it would fail with
+// "Address already in use", so fall back to AoE's native port, then the
+// managed range. `aoe url` reports the real port, so the opened URL stays right.
+async function usablePort(cockpit, configuredPort) {
+    let listening;
+    try {
+        listening = parseListeningTcpPorts(await cockpit.spawn(['ss', '-H', '-ltn'], { err: 'ignore' }));
+    } catch (_) {
+        return configuredPort;
+    }
+    if (!Number.isInteger(configuredPort) || configuredPort <= 0 || !listening.has(configuredPort))
+        return configuredPort;
+    return suggestAgentOfEmpiresPort([], listening) ?? configuredPort;
 }
 
 async function waitForUrl(cockpit, executable, hostname, attempts) {
@@ -127,16 +147,21 @@ export async function startAgentOfEmpires(cockpit, service, hostname = '') {
         throw new Error('Agent of Empires is running but "aoe url" did not return a usable token URL.');
     }
 
-    const configuredPort = Number(app.port);
-    const args = ['serve', '--host', app.bindHost || '0.0.0.0', '--daemon'];
+    const configuredPort = await usablePort(cockpit, Number(app.port));
+    const bindHost = app.bindHost || '0.0.0.0';
+    const args = ['serve', '--host', bindHost, '--daemon'];
+    // Trusted-LAN use: without this AoE answers plain-HTTP requests from other
+    // machines with 426. The auth token is still required.
+    if (!isLoopbackHost(bindHost))
+        args.push('--dangerously-allow-plaintext-remote');
     if (Number.isInteger(configuredPort) && configuredPort > 0 && configuredPort !== AGENT_OF_EMPIRES_DEFAULT_PORT)
         args.push('--port', String(configuredPort));
 
     const browserHost = stripHostBrackets(hostname);
-    if (browserHost && browserHost !== 'localhost' && !hostnameLooksLikeIp(browserHost))
+    if (browserHost && browserHost !== 'localhost' && !hostLooksLikeIp(browserHost))
         args.push('--allowed-host', browserHost);
 
-    await cockpit.spawn([executable, ...args], { err: 'message' });
+    await cockpit.spawn([executable, ...args], { err: 'message', environ: [daemonPath(executable)] });
 
     const url = await waitForUrl(cockpit, executable, hostname, attempts);
     if (url)

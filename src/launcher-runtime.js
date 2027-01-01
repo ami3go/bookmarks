@@ -1,3 +1,5 @@
+import { stripHostBrackets } from './host-address.js';
+
 export const sleep = milliseconds => new Promise(resolve => globalThis.setTimeout(resolve, milliseconds));
 
 export function cleanLauncherId(value) {
@@ -68,7 +70,7 @@ export function formatArgumentLines(value) {
 }
 
 export function probeAddress(value) {
-    const address = cleanLauncherText(value).replace(/^\[|\]$/g, '');
+    const address = stripHostBrackets(cleanLauncherText(value));
     if (!address || address === '0.0.0.0' || address === '::')
         return '127.0.0.1';
     return address;

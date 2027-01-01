@@ -1,4 +1,5 @@
 import { newBookmarkId } from './bookmarks.js';
+import { isLoopbackOrWildcardHost, stripHostBrackets } from './host-address.js';
 import {
     buildTransientUnitArguments,
     cleanLauncherId,
@@ -182,10 +183,6 @@ export function buildApplicationService(draft, original = null) {
     return service;
 }
 
-export function stripHostBrackets(value) {
-    return String(value || '').replace(/^\[|\]$/g, '');
-}
-
 export function expandApplicationTemplate(value, hostname, launcher) {
     return String(value || '')
         .replaceAll('{host}', stripHostBrackets(hostname))
@@ -243,9 +240,7 @@ export function extractApplicationUrl(output, pattern = DEFAULT_APPLICATION_LAUN
 
 export function rewriteApplicationUrl(value, browserHostname) {
     const parsed = new URL(value);
-    const current = stripHostBrackets(parsed.hostname).toLowerCase();
-    const local = current === 'localhost' || current === '0.0.0.0' || current === '::' || current === '::1' || current.startsWith('127.');
-    if (local && browserHostname) {
+    if (isLoopbackOrWildcardHost(parsed.hostname) && browserHostname) {
         const browserHost = stripHostBrackets(browserHostname);
         parsed.hostname = browserHost.includes(':') ? `[${browserHost}]` : browserHost;
     }

@@ -1,4 +1,5 @@
 import { expandUrl } from './bookmarks.js';
+import { isLoopbackHost, stripHostBrackets } from './host-address.js';
 
 const TLS_PORTS = new Set([443, 8443, 9443, 10443]);
 const WEB_PORTS = new Set([
@@ -76,11 +77,6 @@ function listenerProcessNames(listener) {
     return [...new Set(values.map(value => String(value || '').trim()).filter(Boolean))];
 }
 
-function loopbackAddress(address) {
-    const value = String(address || '').replace(/^\[|\]$/g, '').split('%')[0].toLowerCase();
-    return value === '::1' || value === 'localhost' || value.startsWith('127.');
-}
-
 function isGoTTYProcess(value) {
     return GOTTY_PROCESS_HINT.test(String(value || '').toLowerCase());
 }
@@ -128,7 +124,7 @@ export function parseListeningSockets(output) {
                 addresses,
                 processes,
                 process: processes[0] || '',
-                localOnly: addresses.length > 0 && addresses.every(loopbackAddress),
+                localOnly: addresses.length > 0 && addresses.every(isLoopbackHost),
             };
         })
         .sort((left, right) => left.port - right.port);
@@ -169,7 +165,7 @@ function normalizeGoTTYPath(value) {
 }
 
 function normalizeHostname(value) {
-    return String(value || '').trim().replace(/^\[|\]$/g, '').toLowerCase();
+    return stripHostBrackets(value).toLowerCase();
 }
 
 export function existingLocalBookmarkPorts(services, hostname) {

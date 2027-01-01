@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React from 'react';
 import { Alert } from '@patternfly/react-core/dist/esm/components/Alert/index.js';
 import { FormGroup } from '@patternfly/react-core/dist/esm/components/Form/index.js';
 import { TextArea } from '@patternfly/react-core/dist/esm/components/TextArea/index.js';
@@ -13,13 +13,14 @@ import {
     GOTTY_LAUNCHER_PORT_END,
     GOTTY_LAUNCHER_PORT_START,
 } from './gotty-launcher-ports.js';
+import { isNetworkExposedAddress } from './host-address.js';
 import {
     TERMINAL_PROVIDER_GOTTY,
     TERMINAL_PROVIDER_TTYD,
     defaultBinaryForProvider,
-    isNetworkExposedAddress,
     launcherUrl,
     normalizeTerminalProvider,
+    resolveListenAddress,
     terminalProviderLabel,
 } from './terminal-launcher.js';
 
@@ -85,7 +86,9 @@ export function TerminalLauncherFields({
 }) {
     const provider = normalizeTerminalProvider(draft?.provider);
     const providerLabel = terminalProviderLabel(provider);
-    const exposed = Boolean(draft && isNetworkExposedAddress(draft.address));
+    // `{host}` is judged by what it expands to on this page, as it will be at start time.
+    const resolvedAddress = resolveListenAddress(draft?.address, window.location.hostname);
+    const exposed = Boolean(draft && isNetworkExposedAddress(resolvedAddress));
     const derivedUrl = draft?.id && draft?.port ? launcherUrl(draft.id, Number(draft.port)) : '';
     const changeProvider = onProviderChange || (value => onChange('provider', value));
     const autoStopOptions = launcherAutoStopOptions(draft?.autoStopMinutes, 720);
@@ -168,7 +171,8 @@ export function TerminalLauncherFields({
 
             {exposed && (
                 <Alert isInline variant="warning" title="Writable terminal will be network-facing">
-                    {providerLabel} starts with interactive input enabled. Only expose it on a trusted LAN/VPN or behind appropriate access controls.
+                    {providerLabel} starts with interactive input enabled and listens on <code>{resolvedAddress}</code>. Cockpit Bookmarks adds no authentication or TLS, and your Cockpit login does not protect this endpoint. Only expose it on a trusted LAN/VPN or behind your own access controls. You will be asked to confirm before it starts.
+                    {Number(draft.autoStopMinutes) === 0 && ' With no auto-stop it stays reachable until you stop it.'}
                 </Alert>
             )}
 
@@ -201,18 +205,13 @@ export function TerminalLauncherFields({
     );
 }
 
-function applicationNetworkFacing(draft) {
-    const value = String(draft?.bindHost || '').trim().toLowerCase();
-    return Boolean(draft) && !['127.0.0.1', 'localhost', '::1'].includes(value) && !value.startsWith('127.');
-}
-
 export function ApplicationLauncherFields({
     draft,
     errors = {},
     onChange,
     idPrefix = 'application-launcher',
 }) {
-    const networkFacing = useMemo(() => applicationNetworkFacing(draft), [draft]);
+    const networkFacing = Boolean(draft) && isNetworkExposedAddress(draft.bindHost);
     const autoStopOptions = launcherAutoStopOptions(draft?.autoStopMinutes, 1440);
 
     return (

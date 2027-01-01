@@ -64,6 +64,46 @@ test('recognizes existing Agent of Empires launcher bookmarks', () => {
     }), false);
 });
 
+test('recognizes an AoE launcher with flags typed on the serve line', () => {
+    const service = aoeService({
+        args: ['serve --dangerously-allow-plaintext-remote', '--host', '0.0.0.0', '--daemon', '--port', '{port}'],
+        port: 47309,
+    });
+    assert.equal(isAgentOfEmpiresService(service), true);
+});
+
+test('an AoE launcher with flags on the serve line starts via the native daemon, not systemd-run', async () => {
+    const calls = [];
+    const cockpit = {
+        spawn: async args => {
+            calls.push(args);
+            if (args[0] === 'ss')
+                return '';
+            if (args[1] === 'serve' && args[2] === '--status')
+                throw new Error('not running');
+            if (args[1] === 'serve' && args.includes('--daemon'))
+                return '';
+            if (args[1] === 'url')
+                return 'http://127.0.0.1:47309/?token=t\n';
+            throw new Error(`Unexpected command: ${args.join(' ')}`);
+        },
+    };
+    const service = aoeService({
+        args: ['serve --dangerously-allow-plaintext-remote', '--host', '0.0.0.0', '--daemon', '--port', '{port}'],
+        port: 47309,
+    });
+
+    const result = await startAgentOfEmpires(cockpit, service, '192.168.31.55');
+    assert.equal(result.reused, false);
+    assert.equal(result.url, 'http://192.168.31.55:47309/?token=t');
+    assert.equal(calls.some(args => args[0] === 'systemd-run'), false);
+    const serve = calls.find(args => args.includes('--daemon'));
+    assert.deepEqual(serve, [
+        '/usr/local/bin/aoe', 'serve', '--host', '0.0.0.0', '--daemon',
+        '--dangerously-allow-plaintext-remote', '--port', '47309',
+    ]);
+});
+
 test('rewrites aoe url host while preserving token, path, port, and query', () => {
     assert.equal(
         rewriteAgentOfEmpiresUrl('http://127.0.0.1:8080/dashboard?token=abc123&view=home', 'mini-pc.local'),
@@ -159,7 +199,7 @@ test('stopped AoE starts as a daemon, then opens the token URL returned by aoe u
     const result = await startAgentOfEmpires(cockpit, aoeService(), '192.168.1.20');
     assert.equal(result.reused, false);
     assert.equal(result.url, 'http://192.168.1.20:8080/?token=new-token');
-    assert.deepEqual(calls[1], ['/usr/local/bin/aoe', 'serve', '--host', '0.0.0.0', '--daemon']);
+    assert.deepEqual(calls.find(a => a.includes('--daemon')), ['/usr/local/bin/aoe', 'serve', '--host', '0.0.0.0', '--daemon', '--dangerously-allow-plaintext-remote']);
 });
 
 test('AoE adds allowed-host when Cockpit is reached by hostname', async () => {
@@ -178,8 +218,8 @@ test('AoE adds allowed-host when Cockpit is reached by hostname', async () => {
     };
 
     await startAgentOfEmpires(cockpit, aoeService(), 'mini-pc.local');
-    assert.deepEqual(calls[1], [
-        '/usr/local/bin/aoe', 'serve', '--host', '0.0.0.0', '--daemon', '--allowed-host', 'mini-pc.local',
+    assert.deepEqual(calls.find(a => a.includes('--daemon')), [
+        '/usr/local/bin/aoe', 'serve', '--host', '0.0.0.0', '--daemon', '--dangerously-allow-plaintext-remote', '--allowed-host', 'mini-pc.local',
     ]);
 });
 
@@ -219,4 +259,51 @@ test('agentOfEmpiresRunning returns false when cockpit.spawn rejects for executa
     const service = aoeService();
 
     assert.equal(await agentOfEmpiresRunning(cockpit, service), false);
+});
+
+test('AoE starts on a free port when the configured port is already listening', async () => {
+    const calls = [];
+    const cockpit = {
+        spawn: async args => {
+            calls.push(args);
+            if (args[0] === 'ss')
+                return 'LISTEN 0 4096 127.0.0.1:47300 0.0.0.0:*\n';
+            if (args[1] === 'serve' && args[2] === '--status')
+                throw new Error('not running');
+            if (args[1] === 'serve' && args.includes('--daemon'))
+                return '';
+            if (args[1] === 'url')
+                return 'http://127.0.0.1:8080/?token=t\n';
+            throw new Error(`Unexpected command: ${args.join(' ')}`);
+        },
+    };
+
+    const service = aoeService();
+    service.applicationLauncher.port = 47300;
+    const result = await startAgentOfEmpires(cockpit, service, '192.168.1.20');
+    assert.equal(result.url, 'http://192.168.1.20:8080/?token=t');
+    const serve = calls.find(a => a.includes('--daemon'));
+    assert.equal(serve.includes('--port'), false);
+});
+
+test('AoE daemon starts with the aoe folder first on PATH', async () => {
+    const options = [];
+    const cockpit = {
+        spawn: async (args, opts) => {
+            if (args[0] === 'ss')
+                return '';
+            if (args[1] === 'serve' && args[2] === '--status')
+                throw new Error('not running');
+            if (args[1] === 'serve' && args.includes('--daemon')) {
+                options.push(opts);
+                return '';
+            }
+            if (args[1] === 'url')
+                return 'http://127.0.0.1:8080/?token=t\n';
+            throw new Error(`Unexpected command: ${args.join(' ')}`);
+        },
+    };
+
+    await startAgentOfEmpires(cockpit, aoeService(), '192.168.1.20');
+    assert.ok(options[0].environ[0].startsWith('PATH=/usr/local/bin:'));
 });

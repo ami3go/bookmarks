@@ -1,4 +1,5 @@
 import { newBookmarkId } from './bookmarks.js';
+import { stripHostBrackets } from './host-address.js';
 import {
     cleanLauncherId,
     cleanLauncherText,
@@ -263,7 +264,7 @@ export function buildDockerService(draft, original = null) {
 export function dockerPublishSpec(port, bindAddress) {
     let host = cleanLauncherText(bindAddress) || DEFAULT_DOCKER_LAUNCHER.bindAddress;
     if (host.includes(':'))
-        host = `[${host.replace(/^\[|\]$/g, '')}]`;
+        host = `[${stripHostBrackets(host)}]`;
     const suffix = port.protocol !== 'tcp' ? `/${port.protocol}` : '';
     return `${host}:${port.host}:${port.container}${suffix}`;
 }
@@ -518,7 +519,7 @@ export async function startDockerLauncher(cockpit, service, hostname = '') {
 export function rewriteDockerUrl(service, hostname) {
     const launcher = normalizeDockerLauncher(service?.dockerLauncher);
     const port = browserPort(launcher);
-    const rawHost = String(hostname || '').trim().replace(/^\[|\]$/g, '');
+    const rawHost = stripHostBrackets(hostname);
     const host = rawHost || '{host}';
     return `${launcher.urlScheme}://${host.includes(':') ? `[${host}]` : host}:${port}${launcher.urlPath || '/'}`;
 }

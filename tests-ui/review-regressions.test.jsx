@@ -172,7 +172,7 @@ test('page-settings preview reveals hidden header fields, previews density, and 
     assert.equal(screen.getByTestId('visible-count').textContent, '1');
 
     fireEvent.click(screen.getByRole('button', { name: 'Cancel preview' }));
-    await waitFor(() => assert.equal(screen.queryByRole('heading', { level: 1 }), null));
+    await waitFor(() => assert.equal(screen.queryByRole('heading', { level: 1 }) === null, true));
     assert.equal(screen.getByRole('textbox', { name: 'Search bookmarks' }).value, 'does-not-match');
     assert.equal(screen.getByTestId('visible-count').textContent, '0');
 });
@@ -351,7 +351,9 @@ test('openService still opens a launcher that has an id', () => {
     window.open = () => { opened += 1; return null; };
     window.cockpit = { message: error => error?.message || String(error) };
     try {
-        render(<OpenServiceHarness service={{ ...idLessLauncher, id: 'terminal-1' }} />);
+        // Loopback-only, so the network-exposure confirmation (#123) does not apply here.
+        const loopback = { ...idLessLauncher, id: 'terminal-1', gottyLauncher: { ...idLessLauncher.gottyLauncher, address: '127.0.0.1' } };
+        render(<OpenServiceHarness service={loopback} />);
         fireEvent.click(screen.getByRole('button', { name: 'Open service' }));
         assert.equal(opened, 1);
         assert.equal(screen.getByTestId('open-service-notice').textContent, '');
@@ -419,13 +421,13 @@ function fakeConfigFile(initial) {
     return file;
 }
 
-function ManagementProbe({ config, pageSettings = reviewPageSettings, onRender }) {
+function ManagementProbe({ config, pageSettings = reviewPageSettings, view = reviewView, onRender }) {
     const management = useBookmarkManagement({
         config,
         configError: null,
         configMissing: false,
         canEdit: true,
-        view: reviewView,
+        view,
         pageSettings,
     });
     onRender(management);
@@ -967,6 +969,181 @@ test('"Checking…" stays on until the latest availability check finishes (#129)
     automatic.reject(new Error('connection refused'));
     await waitFor(() => assert.equal(screen.getByTestId('refreshing').textContent, 'false'));
     assert.match(screen.getByTestId('refresh-summary').textContent, /"offline":1/);
+});
+
+// Terminal exposure gate (#123).
+
+const { Application } = await import('../src/app.jsx');
+const { TerminalLauncherFields } = await import('../src/launcher-form-fields.jsx');
+const { launcherDraft } = await import('../src/terminal-launcher.js');
+const EXPOSURE_TITLE = 'Start a writable terminal on the network?';
+
+function networkTerminal(overrides = {}, launcherOverrides = {}) {
+    return {
+        ...idLessLauncher,
+        id: 'net-term',
+        name: 'Network terminal',
+        gottyLauncher: { ...idLessLauncher.gottyLauncher, address: '{host}', autoStopMinutes: 0, ...launcherOverrides },
+        ...overrides,
+    };
+}
+
+// The whole application on a fake Cockpit that serves `config`; returns the commands spawned on the host.
+function fakeAppCockpit(config) {
+    const spawned = [];
+    window.cockpit = {
+        message: error => error?.message || String(error),
+        permission: () => ({ allowed: true, addEventListener() {}, removeEventListener() {}, close() {} }),
+        spawn: async args => {
+            spawned.push(args.join(' '));
+            return '';
+        },
+        file: () => ({
+            watch: callback => {
+                callback(config, 'tag-1');
+                return { remove() {} };
+            },
+            close() {},
+        }),
+    };
+    return spawned;
+}
+
+function recordWindowOpen() {
+    const original = window.open;
+    const opened = [];
+    window.open = (...args) => {
+        opened.push(args);
+        return null;
+    };
+    return { opened, restore: () => { window.open = original; } };
+}
+
+// Compare queryBy* results with `=== null`: a failing assert.equal(element, null)
+// tries to print the whole jsdom/React graph and never finishes.
+async function tickUnderstood() {
+    fireEvent.click(await screen.findByRole('checkbox', { name: /I understand this exposes a writable shell/ }));
+}
+
+test('a network-facing terminal asks for acknowledgement before it starts, including launchers saved by earlier versions (#123)', async () => {
+    fakeAppCockpit({ ...BASE_CONFIG, services: [networkTerminal()] });
+    const windows = recordWindowOpen();
+    try {
+        render(<AppProviders><Application /></AppProviders>);
+        fireEvent.click(await screen.findByRole('button', { name: 'Network terminal' }));
+
+        await screen.findByText(EXPOSURE_TITLE);
+        assert.equal(windows.opened.length, 0, 'nothing may start before the confirmation');
+        assert.match(document.body.textContent, /GoTTY will listen on mini-pc\.local:47200/);
+        assert.match(document.body.textContent, /Authentication: none is added by Cockpit Bookmarks, and your Cockpit login does not protect this endpoint/);
+        assert.match(document.body.textContent, /Encryption: none\. The page and everything typed travel as plain HTTP/);
+        assert.match(document.body.textContent, /Auto-stop: none\. It stays reachable until you stop it/);
+        assert.equal(screen.getByRole('button', { name: 'Start terminal' }).disabled, true, 'the checkbox gates the button');
+
+        await tickUnderstood();
+        assert.equal(screen.getByRole('button', { name: 'Start terminal' }).disabled, false);
+        fireEvent.click(screen.getByRole('button', { name: 'Start terminal' }));
+        assert.deepEqual(windows.opened.map(call => call[0]), ['about:blank']);
+        await waitFor(() => assert.equal(screen.queryByText(EXPOSURE_TITLE) === null, true));
+
+        // Acknowledged once for this exposure: the next start goes straight through.
+        fireEvent.click(screen.getByRole('button', { name: 'Network terminal' }));
+        assert.equal(windows.opened.length, 2);
+        assert.equal(screen.queryByText(EXPOSURE_TITLE) === null, true);
+    } finally {
+        windows.restore();
+    }
+});
+
+test('cancelling the exposure confirmation starts nothing and asks again next time (#123)', async () => {
+    fakeAppCockpit({ ...BASE_CONFIG, services: [networkTerminal({}, { autoStopMinutes: 60 })] });
+    const windows = recordWindowOpen();
+    try {
+        render(<AppProviders><Application /></AppProviders>);
+        fireEvent.click(await screen.findByRole('button', { name: 'Network terminal' }));
+        await screen.findByText(EXPOSURE_TITLE);
+        assert.match(document.body.textContent, /Auto-stop: after 60 minutes/);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+        await waitFor(() => assert.equal(screen.queryByText(EXPOSURE_TITLE) === null, true));
+        assert.equal(windows.opened.length, 0);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Network terminal' }));
+        await screen.findByText(EXPOSURE_TITLE);
+        assert.equal(windows.opened.length, 0);
+    } finally {
+        windows.restore();
+    }
+});
+
+test('a loopback-only terminal starts without a confirmation (#123)', async () => {
+    fakeAppCockpit({ ...BASE_CONFIG, services: [networkTerminal({}, { address: '127.0.0.1' })] });
+    const windows = recordWindowOpen();
+    try {
+        render(<AppProviders><Application /></AppProviders>);
+        fireEvent.click(await screen.findByRole('button', { name: 'Network terminal' }));
+        assert.equal(windows.opened.length, 1);
+        assert.equal(screen.queryByText(EXPOSURE_TITLE) === null, true);
+    } finally {
+        windows.restore();
+    }
+});
+
+test('Restart also asks before it starts a network-facing terminal (#123)', async () => {
+    const spawned = fakeAppCockpit({ ...BASE_CONFIG, services: [networkTerminal()] });
+    render(<AppProviders><Application /></AppProviders>);
+    await screen.findByRole('button', { name: 'Network terminal' });
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for Network terminal' }));
+    fireEvent.click(await screen.findByText('Restart'));
+
+    await screen.findByText(EXPOSURE_TITLE);
+    const stopCommand = `systemctl --user stop ${launcherUnitName('net-term')}`;
+    assert.equal(spawned.includes(stopCommand), false, 'the running terminal must not be touched before the confirmation');
+
+    await tickUnderstood();
+    fireEvent.click(screen.getByRole('button', { name: 'Restart terminal' }));
+    await waitFor(() => assert.ok(spawned.includes(stopCommand), spawned.join('\n')));
+});
+
+test('{host} on a page opened through localhost is not treated as network-facing (#123)', () => {
+    const launcher = networkTerminal();
+    const windows = recordWindowOpen();
+    const requests = {};
+    try {
+        for (const hostname of ['localhost', 'mini-pc.local']) {
+            const probe = renderManagement({ ...BASE_CONFIG, services: [launcher] }, { view: { ...reviewView, hostname } });
+            act(() => { probe.current.openService(launcher); });
+            requests[hostname] = probe.current.exposureRequest;
+            cleanup();
+        }
+    } finally {
+        windows.restore();
+    }
+    assert.equal(requests.localhost, null);
+    assert.equal(requests['mini-pc.local'].exposure.address, 'mini-pc.local');
+    assert.equal(requests['mini-pc.local'].exposure.exposed, true);
+    assert.deepEqual(windows.opened.map(call => call[0]), ['about:blank'], 'only the localhost page starts it directly');
+});
+
+test('the launcher editor says what a network-facing terminal exposes, judged by the resolved address (#123)', () => {
+    const noop = () => {};
+    const renderFields = draft => render(<TerminalLauncherFields draft={draft} errors={{}} onChange={noop} onProviderChange={noop} />);
+    const base = { ...launcherDraft(null, 47200), name: 'Terminal', command: 'bash' };
+
+    renderFields(base);
+    assert.ok(screen.getByText('Writable terminal will be network-facing'));
+    assert.match(document.body.textContent, /listens on mini-pc\.local\./);
+    assert.match(document.body.textContent, /adds no authentication or TLS, and your Cockpit login does not protect this endpoint/);
+    assert.match(document.body.textContent, /asked to confirm before it starts/);
+    assert.doesNotMatch(document.body.textContent, /With no auto-stop/);
+    cleanup();
+
+    renderFields({ ...base, autoStopMinutes: '0' });
+    assert.match(document.body.textContent, /With no auto-stop it stays reachable until you stop it/);
+    cleanup();
+
+    renderFields({ ...base, address: '127.0.0.1', autoStopMinutes: '0' });
+    assert.equal(screen.queryByText('Writable terminal will be network-facing'), null);
 });
 
 // Keep this test last: it covers every component rendered above, including the

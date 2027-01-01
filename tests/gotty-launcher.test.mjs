@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+import { isNetworkExposedAddress } from '../src/host-address.js';
 import {
     GOTTY_LAUNCHER_TYPE,
     buildLauncherService,
     buildSystemdRunArguments,
     expandLauncherHost,
     formatLauncherArguments,
-    isNetworkExposedAddress,
     launcherDraft,
     launcherIdFromUrl,
     launcherPath,
@@ -54,21 +54,23 @@ test('stores MC as an on-demand GoTTY launcher bookmark', () => {
     assert.equal(service.openMode, undefined);
 });
 
-test('new terminal launchers default to no auto-stop timeout', () => {
+test('new terminal launchers default to a 60 minute auto-stop, and "No timeout" stays selectable', () => {
     const draft = launcherDraft(null, 47221);
-    assert.equal(draft.autoStopMinutes, '0');
+    assert.equal(draft.autoStopMinutes, '60');
 
     const service = buildLauncherService({
         ...draft,
-        id: 'no-timeout',
+        id: 'default-timeout',
         name: 'Terminal',
         command: 'bash',
     });
-    assert.equal(service.gottyLauncher.autoStopMinutes, 0);
+    assert.equal(service.gottyLauncher.autoStopMinutes, 60);
     assert.deepEqual(validateLauncherDraft({ ...draft, name: 'Terminal', command: 'bash' }), {});
+    assert.ok(buildSystemdRunArguments(service).includes('--property=RuntimeMaxSec=3600'));
 
-    const argv = buildSystemdRunArguments(service);
-    assert.equal(argv.some(value => value.startsWith('--property=RuntimeMaxSec=')), false);
+    const noTimeout = buildLauncherService({ ...draft, id: 'no-timeout', name: 'Terminal', command: 'bash', autoStopMinutes: '0' });
+    assert.equal(noTimeout.gottyLauncher.autoStopMinutes, 0);
+    assert.equal(buildSystemdRunArguments(noTimeout).some(value => value.startsWith('--property=RuntimeMaxSec=')), false);
 });
 
 test('passes application parameters as individual argv entries without shell parsing', () => {

@@ -26,8 +26,9 @@ import { modifyConfiguration } from './cockpit-config.js';
 import { normalizeImportedConfiguration } from './import-config.js';
 import { cockpitMessage } from './launcher-runtime.js';
 import { applyPageSettings } from './page-settings.js';
-import { isLauncherService, openService as openConfiguredService, stopAndRemoveService, stopService } from './service-runtime.js';
+import { isLauncherService, openService as openConfiguredService, restartService, stopAndRemoveService, stopService } from './service-runtime.js';
 import { TERMINAL_LAUNCHER_TYPE } from './terminal-launcher.js';
+import { needsExposureAcknowledgement, rememberExposureAcknowledgement, terminalExposure } from './terminal-exposure.js';
 import { useDashboardKeyboard, useEditModeTimeout } from './use-dashboard-shortcuts.js';
 
 function launcherEditorType(service) {
@@ -90,6 +91,7 @@ export function useBookmarkManagement({ config, configError, configMissing, canE
     const [historyOpen, setHistoryOpen] = useState(false);
     const [discoveryOpen, setDiscoveryOpen] = useState(false);
     const [terminalManagerOpen, setTerminalManagerOpen] = useState(false);
+    const [exposureRequest, setExposureRequest] = useState(null);
     const fileInputRef = useRef(null);
 
     const settingsOpen = pageSettings.open;
@@ -132,7 +134,7 @@ export function useBookmarkManagement({ config, configError, configMissing, canE
 
     const managementOpen = Boolean(
         editor || launcherEditorService || deleteTarget || moveTarget || settingsOpen || importCandidate ||
-        historyOpen || discoveryOpen || terminalManagerOpen || addAppOpen
+        historyOpen || discoveryOpen || terminalManagerOpen || addAppOpen || exposureRequest
     );
 
     useEditModeTimeout(editMode, setEditMode, managementOpen);
@@ -182,6 +184,34 @@ export function useBookmarkManagement({ config, configError, configMissing, canE
                     setWriteErrors(current => ({ ...current, [errorArea]: text }));
             });
     };
+
+    // A writable terminal that listens beyond loopback needs an explicit
+    // acknowledgement, once per browser and exposure. `start` runs inside the
+    // confirmation click, so a tab it opens is still allowed by popup blockers.
+    const guardLauncherStart = (service, label, start) => {
+        if (!needsExposureAcknowledgement(service, hostname))
+            return start();
+        setExposureRequest({ service, label, start, exposure: terminalExposure(service, hostname) });
+        return null;
+    };
+
+    const confirmExposure = () => {
+        if (!exposureRequest)
+            return;
+        const { service, start } = exposureRequest;
+        rememberExposureAcknowledgement(service, hostname);
+        setExposureRequest(null);
+        start();
+    };
+
+    const restartLauncher = service => guardLauncherStart(service, 'Restart terminal', async () => {
+        try {
+            await restartService(service);
+            setNotice({ variant: 'success', text: `${service.name || 'Launcher'} restarted.` });
+        } catch (error) {
+            setNotice({ variant: 'danger', text: `Could not restart ${service.name || 'launcher'}: ${cockpitMessage(error)}` });
+        }
+    });
 
     const openAdd = () => {
         if (canEdit !== true)
@@ -613,8 +643,12 @@ export function useBookmarkManagement({ config, configError, configMissing, canE
                 setNotice({ variant: 'danger', text: 'This launcher has no stable ID and cannot be started safely. Add an id to the bookmark in the configuration file.' });
                 return null;
             }
-            return openConfiguredService(service);
+            return guardLauncherStart(service, 'Start terminal', () => openConfiguredService(service));
         },
+        restartLauncher,
+        exposureRequest,
+        closeExposure: () => setExposureRequest(null),
+        confirmExposure,
         selectService,
         reorderBetween,
         moveWithinGroup,

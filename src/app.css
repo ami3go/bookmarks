@@ -285,6 +285,16 @@
     overflow-wrap: anywhere;
 }
 
+.bookmarks-exposure-facts {
+    margin-block: 1rem;
+    padding-inline-start: 1.25rem;
+    list-style: disc;
+}
+
+.bookmarks-exposure-facts li + li {
+    margin-block-start: 0.35rem;
+}
+
 .bookmark-icon-presets {
     display: flex;
     flex-wrap: wrap;
