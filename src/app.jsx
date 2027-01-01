@@ -17,6 +17,8 @@ import { cockpitMessage } from './launcher-runtime.js';
 import { LauncherEditorDialog } from './launcher-editor-dialog.jsx';
 import { LauncherOutputDialog } from './launcher-output-dialog.jsx';
 import { ManagementDialogs } from './management-dialogs.jsx';
+import { CpuGpuIndicator } from './cpu-gpu-indicator.jsx';
+import { MemoryIndicator } from './memory-indicator.jsx';
 import { TerminalExposureDialog } from './terminal-exposure-dialog.jsx';
 import { readServiceOutput, stopService } from './service-runtime.js';
 import { useBookmarkManagement } from './use-bookmark-management.js';
@@ -97,6 +99,11 @@ export const Application = () => {
                     onToggleEditMode={management.toggleEditMode}
                     addDisabled={loadFailed}
                 />
+
+                <div className="bookmarks-resource-status">
+                    <CpuGpuIndicator />
+                    <MemoryIndicator />
+                </div>
 
                 {canEdit === false && (
                     <Alert isInline variant="info" title="Read-only mode" className="bookmarks-notice">

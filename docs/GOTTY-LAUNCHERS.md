@@ -40,14 +40,16 @@ A terminal launcher stores data similar to:
 
 ## Current defaults and security
 
-Current v0.7 terminal presets intentionally retain their existing behavior:
+New terminal launchers start with these defaults:
 
 - listen address: `{host}`
 - interactive input enabled (`--permit-write` / `--writable`)
-- auto-stop: **No timeout**
+- auto-stop: **60 minutes** (launchers saved without a timeout keep running without one)
 - plain HTTP unless TLS/authentication is provided separately by the terminal-server deployment
 
 These defaults can expose an interactive shell beyond loopback depending on how Cockpit was reached, routing, and firewall policy. Review the listen address and security controls before starting a terminal launcher. See `SECURITY.md`.
+
+Starting or restarting a terminal launcher that listens beyond loopback asks for an explicit acknowledgement first. `{host}` is judged by the address it expands to on the current page. The acknowledgement is remembered in the browser for that launcher, provider, address, and port; changing any of them asks again.
 
 ## Executables and PATH
 

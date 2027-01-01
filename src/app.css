@@ -73,6 +73,55 @@
     margin-bottom: 1rem;
 }
 
+.bookmarks-memory {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.5rem;
+    margin-bottom: 1rem;
+    font-size: 0.8rem;
+}
+
+.bookmarks-memory-entry {
+    flex: 0 1 16rem;
+    min-width: 12rem;
+}
+
+.bookmarks-memory-text {
+    display: block;
+    margin-bottom: 0.25rem;
+}
+
+.bookmarks-memory-bar {
+    height: 0.3rem;
+    overflow: hidden;
+    border-radius: 999px;
+    background: var(--pf-t--global--background--color--secondary--default, rgba(127, 127, 127, 0.2));
+}
+
+.bookmarks-memory-bar-fill {
+    height: 100%;
+    border-radius: inherit;
+    background: var(--pf-t--global--color--brand--default, currentcolor);
+}
+
+.bookmarks-memory-warning .bookmarks-memory-level {
+    color: var(--pf-t--global--text--color--status--warning--default, #b58100);
+    font-weight: 600;
+}
+
+.bookmarks-memory-warning .bookmarks-memory-bar-fill {
+    background: var(--pf-t--global--color--status--warning--default, #f0ab00);
+}
+
+.bookmarks-memory-danger .bookmarks-memory-level {
+    color: var(--pf-t--global--text--color--status--danger--default, #b1380b);
+    font-weight: 600;
+}
+
+.bookmarks-memory-danger .bookmarks-memory-bar-fill {
+    background: var(--pf-t--global--color--status--danger--default, #b1380b);
+}
+
 .bookmark-groups {
     display: grid;
     gap: 1.5rem;
@@ -458,4 +507,47 @@
     .bookmarks-management-actions .pf-v6-c-button {
         width: 100%;
     }
+}
+
+
+.bookmarks-resource-status {
+    display: grid;
+    gap: 0.5rem;
+    margin-bottom: 1rem;
+}
+
+.bookmarks-resource {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1.5rem;
+    font-size: 0.8rem;
+}
+
+.bookmarks-resource-entry {
+    flex: 0 1 16rem;
+    min-width: 12rem;
+}
+
+.bookmarks-resource-text {
+    display: block;
+    margin-bottom: 0.25rem;
+}
+
+.bookmarks-resource-bar {
+    height: 0.3rem;
+    overflow: hidden;
+    border-radius: 999px;
+    background: var(--pf-t--global--background--color--secondary--default, rgba(127, 127, 127, 0.2));
+}
+
+.bookmarks-resource-bar-fill {
+    height: 100%;
+    border-radius: inherit;
+    background: var(--pf-t--global--color--brand--default, currentcolor);
+}
+
+.bookmarks-resource-state {
+    min-width: 12rem;
+    opacity: 0.8;
 }

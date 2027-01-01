@@ -8,6 +8,8 @@ The project follows semantic versioning where practical.
 
 ### Added
 
+- Confirmation before starting or restarting a writable terminal launcher that listens beyond loopback, remembered per browser for that launcher, provider, address, and port.
+- Read-only RAM and swap usage indicator near the top of the dashboard, refreshed every 5 seconds, with warning (80 %) and critical (90 %) RAM levels; it pauses while the tab is hidden and hides itself when memory data cannot be read.
 - Update notification for newer published GitHub releases on standalone `.deb` and prebuilt installations, alongside the existing APT repository candidate notice.
 - Unified **Applications** manager for terminal and web-application launchers, with Running/Stopped/Failed state, Stop, Restart, View output, Edit, and confirmed Delete actions.
 - Safe launcher-import review that lists executable commands, bind addresses, write capability, timeouts, and requires explicit command trust before importing launchers.
@@ -16,6 +18,8 @@ The project follows semantic versioning where practical.
 
 ### Changed
 
+- New terminal launchers stop after 60 minutes by default; existing launchers keep their saved setting.
+- Agent of Empires starts with `--dangerously-allow-plaintext-remote` when bound beyond loopback, and uses a free port when the saved one is taken.
 - Launcher commands remain human-readable in configuration and are resolved against the host `PATH` with `command -v` only when launched; existing absolute paths remain valid.
 - GoTTY/ttyd discovery now reduces process command lines to security facts on the host instead of returning redacted argv to the browser.
 - Application and terminal launcher output is captured per run in a private per-user runtime file, avoiding stale journal URLs and enabling View output.

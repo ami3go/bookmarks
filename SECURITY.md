@@ -39,4 +39,4 @@ Do not store passwords, API tokens, session keys, private keys, or other secrets
 
 ### Terminal-launcher exposure
 
-Terminal launchers are remote shell access. Review their listen address, write mode, authentication provided by the terminal server, and auto-stop setting before starting them. A launcher bound beyond loopback can be reachable by other machines according to host routing and firewall rules. The plugin does not replace host firewalling, TLS termination, or authentication controls.
+Terminal launchers are remote shell access. Review their listen address, write mode, authentication provided by the terminal server, and auto-stop setting before starting them. A launcher bound beyond loopback can be reachable by other machines according to host routing and firewall rules. Starting or restarting such a launcher requires an explicit acknowledgement, remembered per browser; it is a reminder, not an access control. The plugin does not replace host firewalling, TLS termination, or authentication controls.

@@ -18,9 +18,25 @@ The installed UI is static HTML/CSS/JavaScript served by Cockpit. It has no data
 - selectable alternate addresses per bookmark
 - `{host}` substitution for the hostname/IP used to open Cockpit
 - host-side reachability status with online/offline/unknown summary
+- read-only host CPU, RAM/swap, and optional per-device GPU utilization indicators, refreshed every 5 seconds
 - Copy URL and locally generated QR code actions
 
 Keyboard shortcuts are intentionally scoped: `/` focuses search, `Esc` clears search, and arrow-key card navigation is used only while focus is already inside the card grid so normal page scrolling is not stolen.
+
+
+### Resource telemetry
+
+The dashboard samples host CPU, RAM, and optional GPU telemetry every **5 seconds**. Polling pauses while the browser tab is hidden and resumes when it becomes visible. Reads do not overlap, and collectors are stopped when the dashboard component unmounts.
+
+- **CPU:** reads aggregate counters from /proc/stat. The first sample is a baseline. Subsequent utilization is calculated from the first eight counters only (guest and guest_nice are already included in user/nice): (total delta - idle delta - I/O-wait delta) / total delta × 100. Invalid, reset, non-monotonic, and zero-delta samples are not displayed as valid percentages.
+- **RAM and swap:** reads /proc/meminfo without administrator privileges. RAM usage is based on MemAvailable, not just MemFree.
+- **AMD GPUs:** uses the Linux DRM sysfs gpu_busy_percent attribute for devices identified by PCI vendor ID 0x1002. The attribute is driver/kernel dependent; no percentage is shown when it is missing or invalid. AMD GPU memory usage is not currently exposed by this adapter.
+- **NVIDIA GPUs:** optionally uses nvidia-smi with the driver's query interface to read per-device utilization and memory. The command must be installed and executable by the Cockpit session user. NVIDIA memory is displayed only when both used and total values are valid.
+- **Intel GPUs:** utilization is not currently implemented. Intel DRM sysfs exposes different driver-specific counters, and this implementation deliberately does not convert frequency or residency counters into a fabricated utilization percentage.
+
+Each detected GPU is displayed separately; readings are never averaged across devices. GPU helper output is bounded and each GPU command has a three-second timeout. The current implementation accepts up to eight NVIDIA devices and eight AMDGPU sysfs devices per sample. GPU telemetry is optional and cannot prevent CPU or RAM indicators from operating. Unsupported providers, unavailable telemetry, invalid readings, and stale last-known readings are identified separately in the dashboard.
+
+All telemetry is read-only and uses Cockpit's cockpit.spawn with argument arrays. CPU and AMDGPU sysfs reads use ordinary host-readable procfs/sysfs data; no daemon, database, Docker service, privileged helper, or administrator privilege is required. NVIDIA support requires the optional nvidia-smi utility and a functioning NVIDIA driver.
 
 ### Manage
 
@@ -50,7 +66,7 @@ Launcher commands are stored as entered. At launch time, names without `/` are r
 
 Launcher state is read from the user's systemd manager and shown as Running, Stopped, or Failed. Stop/Restart/View output are available from launcher card menus. Output is captured per run in a private directory under `/run/user/<uid>/cockpit-bookmarks/` rather than relying on journal visibility.
 
-Terminal launchers are powerful remote-shell endpoints. Review their listen address, terminal-server authentication, writable mode, and auto-stop setting before starting them. Current terminal presets retain the v0.7 behavior: they bind to `{host}`, are writable, and default to **No timeout**. See [SECURITY.md](SECURITY.md) and [docs/GOTTY-LAUNCHERS.md](docs/GOTTY-LAUNCHERS.md).
+Terminal launchers are powerful remote-shell endpoints. Review their listen address, terminal-server authentication, writable mode, and auto-stop setting before starting them. New terminal launchers bind to `{host}`, are writable, and stop after **60 minutes** by default; starting one that listens beyond loopback asks for confirmation first. See [SECURITY.md](SECURITY.md) and [docs/GOTTY-LAUNCHERS.md](docs/GOTTY-LAUNCHERS.md).
 
 ### Discover services
 

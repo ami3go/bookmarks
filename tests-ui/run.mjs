@@ -9,6 +9,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const outputDir = path.join(root, '.ui-test-tmp');
 const testEntries = [
     'components.test.jsx',
+    'memory-indicator.test.jsx',
+    'cpu-gpu-indicator.test.jsx',
     'review-regressions.test.jsx',
     'axe.test.jsx',
 ];
