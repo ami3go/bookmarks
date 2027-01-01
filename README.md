@@ -66,7 +66,7 @@ Launcher commands are stored as entered. At launch time, names without `/` are r
 
 Launcher state is read from the user's systemd manager and shown as Running, Stopped, or Failed. Stop/Restart/View output are available from launcher card menus. Output is captured per run in a private directory under `/run/user/<uid>/cockpit-bookmarks/` rather than relying on journal visibility.
 
-Terminal launchers are powerful remote-shell endpoints. Review their listen address, terminal-server authentication, writable mode, and auto-stop setting before starting them. Current terminal presets retain the v0.7 behavior: they bind to `{host}`, are writable, and default to **No timeout**. See [SECURITY.md](SECURITY.md) and [docs/GOTTY-LAUNCHERS.md](docs/GOTTY-LAUNCHERS.md).
+Terminal launchers are powerful remote-shell endpoints. Review their listen address, terminal-server authentication, writable mode, and auto-stop setting before starting them. New terminal launchers bind to `{host}`, are writable, and stop after **60 minutes** by default; starting one that listens beyond loopback asks for confirmation first. See [SECURITY.md](SECURITY.md) and [docs/GOTTY-LAUNCHERS.md](docs/GOTTY-LAUNCHERS.md).
 
 ### Discover services
 

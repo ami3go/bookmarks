@@ -19,7 +19,8 @@ import { LauncherOutputDialog } from './launcher-output-dialog.jsx';
 import { ManagementDialogs } from './management-dialogs.jsx';
 import { CpuGpuIndicator } from './cpu-gpu-indicator.jsx';
 import { MemoryIndicator } from './memory-indicator.jsx';
-import { readServiceOutput, restartService, stopService } from './service-runtime.js';
+import { TerminalExposureDialog } from './terminal-exposure-dialog.jsx';
+import { readServiceOutput, stopService } from './service-runtime.js';
 import { useBookmarkManagement } from './use-bookmark-management.js';
 import { useDashboardView } from './use-dashboard-view.js';
 import { usePageSettings } from './use-page-settings.js';
@@ -45,15 +46,6 @@ export const Application = () => {
             management.setNotice({ variant: 'success', text: `${service.name || 'Launcher'} stopped.` });
         } catch (error) {
             management.setNotice({ variant: 'danger', text: `Could not stop ${service.name || 'launcher'}: ${cockpitMessage(error)}` });
-        }
-    };
-
-    const restartLauncher = async service => {
-        try {
-            await restartService(service);
-            management.setNotice({ variant: 'success', text: `${service.name || 'Launcher'} restarted.` });
-        } catch (error) {
-            management.setNotice({ variant: 'danger', text: `Could not restart ${service.name || 'launcher'}: ${cockpitMessage(error)}` });
         }
     };
 
@@ -183,7 +175,7 @@ export const Application = () => {
                         onSelectService={management.selectService}
                         onOpenService={management.openService}
                         onStopLauncher={stopLauncher}
-                        onRestartLauncher={restartLauncher}
+                        onRestartLauncher={management.restartLauncher}
                         onViewOutput={loadOutput}
                         onSetSelectedBookmark={management.setSelectedBookmark}
                         onSetDragSource={view.setDragSource}
@@ -248,6 +240,12 @@ export const Application = () => {
                     management.setSelectedBookmark(null);
                     management.setNotice({ variant: 'success', text: `${service.name} updated.` });
                 }}
+            />
+
+            <TerminalExposureDialog
+                request={management.exposureRequest}
+                onClose={management.closeExposure}
+                onConfirm={management.confirmExposure}
             />
 
             <LauncherOutputDialog

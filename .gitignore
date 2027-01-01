@@ -3,6 +3,7 @@
 *.tmp
 node_modules/
 dist/
+.ui-test-tmp/
 *.map
 
 # Local OpenCode instance (contains API key — never commit)

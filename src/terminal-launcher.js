@@ -1,4 +1,5 @@
 import { newBookmarkId } from './bookmarks.js';
+import { hostLooksLikeIp, stripHostBrackets } from './host-address.js';
 import {
     buildTransientUnitArguments,
     cleanLauncherId,
@@ -33,9 +34,14 @@ export const DEFAULT_TERMINAL_LAUNCHER = {
     args: [],
     port: 8085,
     address: '127.0.0.1',
-    // 0 means no RuntimeMaxSec limit. The UI presents this as infinity.
+    // 0 means no RuntimeMaxSec limit. The UI presents this as infinity. This
+    // default also fills in launchers saved without the field, so it must stay 0:
+    // existing launchers keep running without a timeout.
     autoStopMinutes: 0,
 };
+
+// Applies only to launchers created from now on (see launcherDraft).
+export const NEW_TERMINAL_LAUNCHER_AUTO_STOP_MINUTES = 60;
 
 export function normalizeTerminalProvider(value) {
     return String(value || '').toLowerCase() === TERMINAL_PROVIDER_TTYD
@@ -103,6 +109,7 @@ export function launcherDraft(service = null, suggestedPort = DEFAULT_TERMINAL_L
         ...DEFAULT_TERMINAL_LAUNCHER,
         port: suggestedPort,
         address: '{host}',
+        autoStopMinutes: NEW_TERMINAL_LAUNCHER_AUTO_STOP_MINUTES,
     });
     return {
         id: service?.id || '',
@@ -184,38 +191,27 @@ export function buildLauncherService(draft, original = null) {
     return service;
 }
 
-export function stripLauncherHostBrackets(value) {
-    return String(value || '').trim().replace(/^\[|\]$/g, '');
-}
-
 export function expandLauncherHost(value, hostname) {
-    return String(value || '').replaceAll('{host}', stripLauncherHostBrackets(hostname));
+    return String(value || '').replaceAll('{host}', stripHostBrackets(hostname));
 }
 
-export function isNetworkExposedAddress(value) {
-    const address = cleanLauncherText(value).toLowerCase();
-    return !(address === '127.0.0.1' || address === 'localhost' || address === '::1' || address.startsWith('127.'));
-}
-
-function addressLooksLikeIp(value) {
-    const address = stripLauncherHostBrackets(value).split('%')[0];
-    if (address.includes(':'))
-        return /^[0-9a-f:.]+$/i.test(address);
-    return /^\d{1,3}(?:\.\d{1,3}){3}$/.test(address);
+// The address the terminal server is asked to listen on for a page opened as `hostname`.
+export function resolveListenAddress(address, hostname) {
+    return stripHostBrackets(expandLauncherHost(address, hostname));
 }
 
 export async function resolveTtydBindAddress(cockpit, value) {
-    const address = stripLauncherHostBrackets(value);
-    if (!address || address === '0.0.0.0' || address === '::' || addressLooksLikeIp(address))
+    const address = stripHostBrackets(value);
+    if (!address || address === '0.0.0.0' || address === '::' || hostLooksLikeIp(address))
         return address;
 
     try {
         const output = await cockpit.spawn(['getent', 'ahosts', address], { err: 'ignore' });
         const resolved = String(output || '').trim().split(/\r?\n/)
             .map(line => line.trim().split(/\s+/)[0])
-            .find(candidate => candidate && addressLooksLikeIp(candidate));
+            .find(candidate => candidate && hostLooksLikeIp(candidate));
         if (resolved)
-            return stripLauncherHostBrackets(resolved);
+            return stripHostBrackets(resolved);
     } catch (_) {
         // Fall through to the actionable message below.
     }
@@ -282,10 +278,10 @@ export async function stopTerminalLauncher(cockpit, service) {
 
 async function runtimeTerminalService(cockpit, service, hostname) {
     const launcher = normalizeTerminalLauncher(service.gottyLauncher);
-    const expandedAddress = expandLauncherHost(launcher.address, hostname);
+    const listenAddress = resolveListenAddress(launcher.address, hostname);
     const address = launcher.provider === TERMINAL_PROVIDER_TTYD
-        ? await resolveTtydBindAddress(cockpit, expandedAddress)
-        : stripLauncherHostBrackets(expandedAddress);
+        ? await resolveTtydBindAddress(cockpit, listenAddress)
+        : listenAddress;
     const binary = await resolveExecutablePath(cockpit, expandLauncherHost(launcher.binary, hostname));
     const command = await resolveExecutablePath(cockpit, expandLauncherHost(launcher.command, hostname));
     return {
@@ -306,14 +302,13 @@ export async function startTerminalLauncher(cockpit, service, hostname = '') {
         throw new Error('This bookmark is not a terminal launcher.');
 
     const launcher = normalizeTerminalLauncher(service.gottyLauncher);
-    const expandedAddress = expandLauncherHost(launcher.address, hostname);
     const errors = validateLauncherDraft({
         name: service.name,
         provider: launcher.provider,
         binary: launcher.binary,
         command: expandLauncherHost(launcher.command, hostname),
         port: launcher.port,
-        address: stripLauncherHostBrackets(expandedAddress),
+        address: resolveListenAddress(launcher.address, hostname),
         autoStopMinutes: launcher.autoStopMinutes,
     });
     if (Object.keys(errors).length)
